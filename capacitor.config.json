@@ -1,0 +1,6 @@
+{
+  "appId": "com.pengopal.ledger",
+  "appName": "Peng Ledger",
+  "webDir": "dist",
+  "android": { "adjustMarginsForEdgeToEdge": "force" }
+}

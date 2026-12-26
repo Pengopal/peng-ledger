@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.apk
+test-results/
+*.log
+
+*.p12
+*.jks
+*.dpapi
+*.keystore
+.env*
+*.apk.sha256
