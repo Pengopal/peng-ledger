@@ -622,3 +622,116 @@ dialog::backdrop {
     font-size: 11px;
   }
 }
+
+.stock-logo {
+  display: inline-grid;
+  place-items: center;
+  width: 41px;
+  height: 41px;
+  flex: none;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 800;
+  vertical-align: middle;
+  box-shadow: inset 0 0 0 1px #ffffff1c;
+}
+.stock-logo svg {
+  width: 61%;
+  height: 61%;
+}
+.quote-row {
+  gap: 9px;
+}
+.quote-row .grow small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.quote-row .right {
+  max-width: 34%;
+}
+.market .entry {
+  border: none;
+}
+.market h2,
+.market h1 {
+  margin: 0 0 5px;
+}
+.market .right {
+  max-width: 40%;
+  font-size: 11px;
+}
+.stock-chart {
+  background: linear-gradient(165deg, #151f33, #111623);
+  margin: 20px -4px;
+  padding: 16px 13px;
+}
+.plot {
+  display: block;
+  touch-action: none;
+  user-select: none;
+  width: 100%;
+  height: auto;
+}
+.axis {
+  margin: 5px 0 10px;
+}
+.axis small {
+  font-size: 10px;
+  color: #959eb0;
+}
+.chart-tools,
+.ranges,
+.studies,
+.quote-stats {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  margin: 14px 0;
+}
+.chart-tools button,
+.ranges button {
+  flex: 1;
+  min-height: 36px;
+  color: #a9b4c9;
+  padding: 6px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+.chart-tools button[aria-pressed="true"],
+.ranges .on {
+  background: #164c80;
+  color: #b8e4ff;
+}
+.chart-tools button:disabled {
+  opacity: 0.35;
+}
+.studies small {
+  font-size: 11px;
+}
+.quote-stats {
+  border-top: 1px solid #ffffff20;
+  margin: 14px 0 0;
+  padding-top: 12px;
+  font-size: 13px;
+  font-weight: 740;
+}
+.quote-stats div:last-child {
+  text-align: right;
+}
+@media (max-width: 380px) {
+  .quote-row .stock-logo {
+    width: 32px;
+    height: 32px;
+  }
+  .quote-row .right {
+    font-size: 12px;
+  }
+  .quote-row {
+    gap: 6px;
+  }
+  .quote-row > div:nth-child(3) {
+    max-width: 50px;
+  }
+}

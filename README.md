@@ -32,7 +32,7 @@ Your savings might be in rupees, your stock portfolio in dollars and your credit
 | Summary | Tap net worth or a favorite category to see its history and projections. |
 | Explore | Browse accounts by category or currency, view archived items and build custom totals. |
 | Portfolio | Find accounts, update dated balances and share counts, and compare investment values with average purchase costs. |
-| Markets | Watch symbols, check the latest quote time and set price alerts. |
+| Markets | Recognize companies by logo, inspect price and volume charts, and set alerts. |
 | Projections | Adjust savings, annual growth and the number of years to explore different scenarios. |
 | Profile | Search currencies by name or code, change category colors, encrypt the ledger, import data or check for updates. |
 
@@ -45,7 +45,7 @@ Download the signed APK from [GitHub Releases](https://github.com/Pengopal/peng-
 1. Explore the fictional portfolio, then choose **Start fresh**. Tap the profile icon and choose **Display currency**. Search by name or code.
 2. Tap **+** and choose an account type. Enter positive balances for debts. For investments, search by company or ticker, select the correct exchange and enter total units. The app verifies the listing online and fills in its price and currency. Average cost is optional under **More options**.
 3. Tap a holding to update its balance, star it or review history. Each day stores one closing balance per item. Saving again on the same date replaces that balance.
-4. Open **Markets** to watch a symbol or set a one-time threshold. Check the timestamp on the quote detail screen.
+4. Open **Explore → Markets & alerts** and tap a symbol. Switch between line and candlestick charts, select a range from one day to five years, or drag to inspect a price. MA shows 5-, 10- and 20-bar moving averages. Vol shows trading volume when available.
 5. Under **Profile**, set a passphrase and save a backup somewhere safe before changing phones or clearing app data.
 
 ## Transfer a portfolio
@@ -57,6 +57,8 @@ The importer reads local dates using the phone's time zone. It keeps archived ac
 Use **Peng Ledger CSV** for a history export from this app. Use **Restore backup** for a full Peng Ledger JSON backup, including encrypted files.
 
 ## Data and limitations
+
+- Selected company and cryptocurrency marks come from [Simple Icons](https://simpleicons.org/) and are bundled locally. Other listings use ticker initials. Trademarks belong to their respective owners.
 
 - No account, analytics or finance server. The Android WebView stores the ledger on the phone. Uninstalling or clearing storage deletes it. No automatic cloud sync. JSON backups include cached quotes. Optional passphrase protection uses PBKDF2 and AES-GCM. There is no passphrase recovery. CSV exports are plaintext. Shared files can remain in the app cache.
 - The device contacts GitHub for updates. Yahoo Finance receives search terms and symbols. Balances and quantities stay local. This unofficial endpoint can be delayed, blocked or unavailable. Saved balances and cached quotes work offline. Metal futures track contracts rather than physical bullion.

@@ -3,6 +3,20 @@ import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { parseQuote } from "./ledger";
+import { readSeries, windows } from "./series.js";
+export async function getSeries(sym, currency, period) {
+  if (!/^[A-Z0-9.^=-]{1,24}$/.test(sym)) throw Error("Invalid listing");
+  const [range, interval] = windows[period];
+  const data = await get(
+    "https://query1.finance.yahoo.com/v8/finance/chart/" +
+      encodeURIComponent(sym) +
+      "?range=" +
+      range +
+      "&interval=" +
+      interval,
+  );
+  return readSeries(data, sym, currency);
+}
 
 async function get(url) {
   const r = await CapacitorHttp.get({

@@ -1,6 +1,8 @@
 # Changelog
 
-## 1.1.0
+## 1.1.1
+
+- Recognize common holdings by logo. Compare six time ranges using line and candlestick charts with volume, crosshairs and optional moving averages.
 
 - Navigate from Summary and Explore, with a central Add button and a profile menu.
 - Choose an account type and record a balance. Search verified market listings by name or ticker.

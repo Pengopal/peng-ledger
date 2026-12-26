@@ -1,3 +1,4 @@
+import Logo from "./logo";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Landmark,
@@ -312,6 +313,7 @@ export function Finder({ filter, items, quotes, units, pick }) {
             className="entry"
             onClick={() => select(x)}
           >
+            <Logo symbol={x.sym} name={x.name} />
             <div className="grow">
               {x.sym}{" "}
               {known.some((k) => k.sym === x.sym) && (
@@ -397,6 +399,9 @@ export function Editor({ x, modal, cats, units, base, done, toast }) {
       {investment && (
         <section>
           <strong>
+            {(feed?.sym || x?.sym) && (
+              <Logo symbol={feed?.sym || x?.sym} name={label} />
+            )}{" "}
             {feed?.sym || x?.sym || x?.sourceSymbol} ·{" "}
             {feed?.exchange || x?.exchange}
           </strong>

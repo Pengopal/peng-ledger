@@ -175,3 +175,47 @@ test("rejects malformed files and avoids guessing a foreign stock symbol", () =>
   copy.data.items[0].money = { 45: "ZZZ" };
   assert.throws(() => sumioImport(copy, rates.rates));
 });
+
+import { readSeries, movingAverage } from "./series.js";
+test("chart verifies the symbol and trading currency and skips missing bars", () => {
+  const data = {
+    chart: {
+      result: [
+        {
+          meta: { currency: "GBp", symbol: "EX.L", previousClose: 200 },
+          timestamp: [1, 2, 3],
+          indicators: {
+            quote: [
+              {
+                close: [195, null, 212],
+                open: [188, null, 196],
+                high: [212, null, 224],
+                low: [182, null, 194],
+                volume: [25, null, 51],
+              },
+            ],
+          },
+        },
+      ],
+    },
+  };
+  const series = readSeries(data, "EX.L", "GBP");
+  assert.equal(series.previous, 2);
+  assert.deepEqual(
+    series.points.map((b) => b.p),
+    [1.95, 2.12],
+  );
+  assert.equal(series.points[1].high, 2.24);
+  assert.equal(series.points[1].volume, 51);
+  assert.throws(() => readSeries(data, "OTHER", "GBP"));
+  assert.throws(() => readSeries(data, "EX.L", "USD"));
+});
+test("moving averages require a full window and roll forward", () => {
+  assert.deepEqual(
+    movingAverage(
+      [1, 2, 3, 4, 5].map((p) => ({ p })),
+      3,
+    ),
+    [null, null, 2, 3, 4],
+  );
+});

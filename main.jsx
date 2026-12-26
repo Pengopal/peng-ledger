@@ -1,3 +1,5 @@
+import Market from "./market";
+import Logo from "./logo";
 import React, { useState as state, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@capacitor/app";
@@ -427,15 +429,19 @@ function Ledger({ record, save, lock, close }) {
         key={i.id}
         onClick={() => open({ kind: "detail", id: i.id })}
       >
-        <i style={{ background: colorFor(i) }}>
-          {i.sym?.slice(0, 4) ||
-            i.name
-              .split(/\s+/)
-              .map((w) => w[0])
-              .join("")
-              .slice(0, 2)
-              .toUpperCase()}
-        </i>
+        {i.sym ? (
+          <Logo symbol={i.sym} name={i.name} />
+        ) : (
+          <i style={{ background: colorFor(i) }}>
+            {i.sym?.slice(0, 4) ||
+              i.name
+                .split(/\s+/)
+                .map((w) => w[0])
+                .join("")
+                .slice(0, 2)
+                .toUpperCase()}
+          </i>
+        )}
         <div className="grow">
           {i.name}
           <small>
@@ -529,9 +535,10 @@ function Ledger({ record, save, lock, close }) {
     return (
       <button
         key={s}
-        className="entry"
+        className="entry quote-row"
         onClick={() => open({ kind: "quote", s })}
       >
+        <Logo symbol={s} name={r?.name} />
         <div className="grow">
           {s} {alerts[s] && <Bell size={14} />}
           <small>{r?.name || "No saved quote"}</small>
@@ -1340,7 +1347,7 @@ function Ledger({ record, save, lock, close }) {
                         onClick={() => open({ kind: "quote", s: x.sym })}
                       >
                         <TrendingUp />
-                        {x.sym} · {hidden ? "••" : pos(x).q} units
+                        View {x.sym} chart · {hidden ? "••" : pos(x).q} units
                         <ChevronRight />
                       </button>
                     )}
@@ -1515,26 +1522,11 @@ function Ledger({ record, save, lock, close }) {
             {modal.kind === "plan" && planControls()}{" "}
             {modal.kind === "quote" && (
               <>
-                <h2>{s}</h2>
+                {!r && <h2>{s}</h2>}
                 {!r && <p>No quote available. Refresh prices in Markets.</p>}
                 {r && (
                   <>
-                    <small>{r.name}</small>
-                    <h1>{fmt(r.p, r.cur)}</h1>
-                    <span>
-                      {pct(r.change)} · {new Date(r.time).toLocaleString()}
-                    </span>
-                    {chart(
-                      r.points
-                        .filter(
-                          (a) =>
-                            range === "All" ||
-                            a.day >= date(periods[range]) ||
-                            a === last(r.points),
-                        )
-                        .map((a) => ({ ...a, v: a.p })),
-                      (v) => fmt(v, r.cur),
-                    )}
+                    <Market symbol={s} quote={r} fmt={fmt} hidden={hidden} />
                     <form
                       onSubmit={async (e) => {
                         e.preventDefault();

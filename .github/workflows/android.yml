@@ -19,6 +19,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
       - run: npm ci && npm test && npm run build && npx cap sync android
       - run: cd android && bash gradlew :app:assembleDebug
   android-e2e:
@@ -34,6 +35,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
       - run: npm ci && npm run build && npx cap sync android
       - name: Enable emulator acceleration
         run: |
@@ -63,6 +65,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
       - name: Verify version
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
