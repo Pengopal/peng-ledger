@@ -1,0 +1,26 @@
+name: Bug report
+description: Something doesn't work the way it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Describe expected and actual behavior. Use fictional balances and redact personal details.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Tap ...
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Device, Android version and Peng Ledger version
+      placeholder: e.g. Android 16, Peng Ledger 1.0.0
+

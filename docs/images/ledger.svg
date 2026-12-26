@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="92" viewBox="0 0 390 92">
+<rect width="390" height="92" rx="24" fill="#604deb"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path stroke="white" stroke-width="8" d="M24 64v-9 M37 64V45 M50 64v-13 M63 64V38"/>
+<path stroke="#71f7ce" stroke-width="5" d="M22 43L37 31L49 39L63 26"/></g>
+<text x="89" y="60" fill="white" font-family="Verdana, sans-serif" font-size="40" font-weight="bold" letter-spacing="-1">Peng Ledger</text></svg>
