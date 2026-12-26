@@ -13,7 +13,7 @@ export default function Chart({ data, fmt, mini = false, color = "#6757ef" }) {
   return (
     <div
       style={{
-        height: mini ? 35 : 168,
+        height: mini ? 35 : 218,
         width: mini ? 76 : "100%",
         minWidth: 0,
       }}
@@ -37,7 +37,20 @@ export default function Chart({ data, fmt, mini = false, color = "#6757ef" }) {
             />
           )}
           <XAxis dataKey="day" hide />
-          <YAxis domain={["auto", "auto"]} hide width={0} />
+          <YAxis
+            domain={["auto", "auto"]}
+            hide={mini || fmt(1) === "••••"}
+            width={48}
+            tickFormatter={(v) =>
+              v.toLocaleString("en", {
+                notation: "compact",
+                maximumFractionDigits: 1,
+              })
+            }
+            tick={{ fill: "#a5a5af", fontSize: 11 }}
+            tickLine={false}
+            axisLine={false}
+          />
           {!mini && (
             <Tooltip
               content={({ active, payload, label }) =>

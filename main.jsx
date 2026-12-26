@@ -1,8 +1,16 @@
+import Market from "./market";
+import Logo from "./logo";
 import React, { useState as state, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@capacitor/app";
 import {
-  LayoutGrid,
+  ChevronLeft,
+  FileInput,
+  Compass,
+  UserRound,
+  Notebook,
+  History,
+  Archive,
   Wallet,
   ChartNoAxesCombined,
   Settings,
@@ -56,7 +64,10 @@ import {
 } from "./services";
 import seed from "./rates.json";
 import Updates from "./updates";
+import { Currency, Choose, Finder, Editor } from "./entry";
+import { sumioImport, csvExport, csvImport, mergeLedger } from "./imports";
 import Chart from "./chart";
+import { currencyName } from "./currencies";
 
 const key = "peng-ledger-v1",
   saved = JSON.parse(localStorage.getItem(key) || "null");
@@ -72,9 +83,9 @@ const categories = [
   "Other",
 ];
 const unique = (a) => [...new Set(a)];
-const ticker = (s) => s.trim().toUpperCase();
+
 const pct = (v) => (v > 0 ? "+" : "") + v.toFixed(2) + "%";
-const pages = ["Overview", "Portfolio", "Markets", "Settings"];
+
 const periods = {
   "1W": 7,
   "1M": 30,
@@ -178,7 +189,26 @@ function Vault() {
 }
 function Ledger({ record, save, lock, close }) {
   const { d, quotes } = record,
-    { items, base, watch, alerts, demo } = d;
+    { base, watch, alerts, demo } = d;
+  const items = d.items.filter((i) => !i.archived),
+    archived = d.items.filter((i) => i.archived);
+  const [groupBy, setGroupBy] = state("Categories");
+  const [mode, setMode] = state("History"),
+    [future, setFuture] = state("History");
+  const open = (next) => {
+    setMode("History");
+    setFuture("History");
+    M({ ...next, previous: modal });
+  };
+  const back = () => {
+    const picker = document.querySelector("dialog[open]");
+    if (picker) return picker.close();
+    if (modal) return M(modal.previous || null);
+    if (page === "Portfolio" || page === "Markets") return go("Explore");
+    if (page !== "Overview") return go("Overview");
+    App.exitApp();
+  };
+
   const [rates, F] = state(
     () => JSON.parse(localStorage.getItem("rates") || "null") || seed,
   );
@@ -186,7 +216,6 @@ function Ledger({ record, save, lock, close }) {
     [modal, M] = state(null),
     [range, T] = state("3M"),
     [filter, B] = state("All"),
-    [group, H] = state("Category"),
     [search, Q] = state(""),
     [hidden, Y] = state(false),
     [busy, W] = state(false),
@@ -222,9 +251,7 @@ function Ledger({ record, save, lock, close }) {
     window.scrollTo(0, 0);
   }
   useEffect(() => {
-    const sub = App.addListener("backButton", () =>
-      modal ? M(null) : page !== "Overview" ? go("Overview") : App.exitApp(),
-    );
+    const sub = App.addListener("backButton", () => back());
     return () => {
       sub.then((s) => s.remove());
     };
@@ -234,11 +261,13 @@ function Ledger({ record, save, lock, close }) {
   const fmt = (v, c = base) =>
     hidden
       ? "••••"
-      : v.toLocaleString("en-US", {
-          style: "currency",
-          currency: c,
-          maximumFractionDigits: Math.abs(v) < 1 ? 6 : 2,
-        });
+      : c === "PKR"
+        ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) + " Rs"
+        : v.toLocaleString("en-US", {
+            style: "currency",
+            currency: c,
+            maximumFractionDigits: Math.abs(v) < 1 ? 6 : 2,
+          });
   const val = (x, day = today) =>
     value(x, day, demo ? {} : quotes, rates.rates, base);
   const total = (a, day = today) =>
@@ -249,7 +278,13 @@ function Ledger({ record, save, lock, close }) {
     owned = total(assets),
     owed = Math.abs(total(debts)),
     net = owned - owed;
-  const cats = unique([...categories, ...items.map((x) => x.cat)]);
+  const cats = unique([
+    ...categories,
+    "Bank Accounts",
+    "Global Stocks",
+    "Savings Accounts",
+    ...items.map((x) => x.cat),
+  ]);
   const tint = (c) =>
     d.palette[c] || colors[Math.max(0, cats.indexOf(c)) % colors.length];
   const symbols = unique([
@@ -279,7 +314,14 @@ function Ledger({ record, save, lock, close }) {
             const s = pending.shift();
             try {
               const q = await quote(s);
-              if (items.some((x) => x.sym === s && x.cur !== q.cur))
+              if (
+                items.some(
+                  (x) =>
+                    x.sym === s &&
+                    (x.cur !== q.cur ||
+                      (x.exchange === "XNGS" && q.code !== "NMS")),
+                )
+              )
                 throw Error();
               fresh[s] = q;
             } catch {
@@ -342,168 +384,122 @@ function Ledger({ record, save, lock, close }) {
         Math.round((Date.parse(today) - Date.parse(earliest)) / 86400000),
       ),
     );
-    const n = Math.min(days, 365);
+    const n = Math.max(0, Math.min(days, 365));
     return Array.from({ length: n + 1 }, (_, i) => {
       const day = date(n ? Math.round(days * (1 - i / n)) : 0);
       return { day, v: total(a, day) };
     });
   };
-  const trend = history(items),
-    delta = net - trend[0].v;
+  const trend = history(items);
   const rel = (v) => (
     <span className={v < 0 ? "neg" : "pos"}>
       {v < 0 ? <ArrowDownRight /> : <ArrowUpRight />}
       {fmt(Math.abs(v))}
     </span>
   );
-  const currency = (v, on) => (
-    <select
-      aria-label="Currency"
-      value={v}
-      onChange={(e) => on(e.target.value)}
-    >
-      {units.map((u) => (
-        <option key={u}>{u}</option>
-      ))}
-    </select>
+
+  const pinned = d.pinnedCats ?? unique(assets.map((i) => i.cat)).slice(0, 2);
+  const groups = unique(items.map((i) => i.cat));
+  const byCat = (c) => items.filter((i) => i.cat === c);
+  const colorFor = (i) =>
+    i.color || colors[(d.items.indexOf(i) + 2) % colors.length];
+  const bar = (a) => (
+    <div className="strip">
+      {a
+        .filter((i) => val(i) > 0)
+        .map((i) => (
+          <span key={i.id} style={{ flex: val(i), background: colorFor(i) }} />
+        ))}
+    </div>
   );
-  function row(x) {
-    const Icon =
-      {
-        Cash: Landmark,
-        Property: Building2,
-        Crypto: Bitcoin,
-        Stocks: TrendingUp,
-        Funds: Layers,
-      }[x.cat] || (x.debt ? CreditCard : Wallet);
-    const a = pos(x);
+  const change = (a) => {
+    const before = total(a, date(1)),
+      diff = total(a) - before;
+    return (
+      <span className={"badge " + (diff < 0 ? "neg" : diff > 0 ? "pos" : "")}>
+        {before ? pct((diff / Math.abs(before)) * 100) : diff ? "New" : "0.00%"}
+      </span>
+    );
+  };
+  function row(i) {
+    const a = pos(i);
     return (
       <button
         className="entry"
-        key={x.id}
-        onClick={() => M({ kind: "detail", id: x.id })}
+        key={i.id}
+        onClick={() => open({ kind: "detail", id: i.id })}
       >
-        <i style={{ background: tint(x.cat) + "18", color: tint(x.cat) }}>
-          <Icon />
-        </i>
+        {i.sym ? (
+          <Logo symbol={i.sym} name={i.name} />
+        ) : (
+          <i style={{ background: colorFor(i) }}>
+            {i.sym?.slice(0, 4) ||
+              i.name
+                .split(/\s+/)
+                .map((w) => w[0])
+                .join("")
+                .slice(0, 2)
+                .toUpperCase()}
+          </i>
+        )}
         <div className="grow">
-          {x.name}
+          {i.name}
           <small>
-            {x.sym
-              ? x.sym + " · " + (hidden ? "••" : a.q) + " units"
-              : x.cat + " · " + x.cur}
+            {modal?.kind === "group" &&
+            selected.includes(i) &&
+            total(selected) !== 0
+              ? ((100 * total([i])) / total(selected)).toFixed(1) +
+                "% of " +
+                i.cat
+              : i.sym
+                ? i.sym + " · " + (hidden ? "••" : a.q) + " units"
+                : i.cat + " · " + i.cur}
           </small>
         </div>
         <div className="right">
-          {fmt(val(x) * (x.debt ? -1 : 1))}
+          {fmt(total([i]))}
           <small>
-            {x.sym && a.cost
-              ? pct(100 * (a.p / a.cost - 1))
-              : x.debt
-                ? "Liability"
-                : "Asset"}
+            {i.archived
+              ? "Archived"
+              : i.sym && a.cost
+                ? pct(100 * (a.p / a.cost - 1))
+                : change([i])}
           </small>
         </div>
-        <ChevronRight />
       </button>
     );
   }
-  function allocation(list) {
-    const field = group === "Category" ? "cat" : "cur";
-    const all = Math.abs(total(list));
-    const parts = unique(list.map((x) => x[field]))
-      .map((c, i) => ({
-        c,
-        color: field === "cat" ? tint(c) : colors[i % colors.length],
-        n: sum(list.filter((x) => x[field] === c).map((x) => val(x))),
-      }))
-      .filter((x) => x.n > 0)
-      .sort((x, y) => y.n - x.n);
-    let offset = 0;
+  function category(c) {
+    const a = byCat(c);
     return (
-      <section>
+      <button
+        className="card"
+        key={c}
+        onClick={() => open({ kind: "group", cat: c })}
+      >
         <div className="row">
-          <h2>Allocation</h2>
-          <select value={group} onChange={(e) => H(e.target.value)}>
-            <option>Category</option>
-            <option>Currency</option>
-          </select>
+          <strong style={{ color: tint(c) }}>{c}</strong>
+          <small>
+            {a.length} {a.length === 1 ? "item" : "items"}
+          </small>
         </div>
-        {all ? (
-          <div className="split">
-            <div
-              className="ring"
-              style={{
-                background:
-                  "conic-gradient(" +
-                  parts
-                    .map((x) => {
-                      const start = offset;
-                      offset += (360 * x.n) / all;
-                      return (
-                        x.color +
-                        " " +
-                        start +
-                        "deg " +
-                        Math.max(start, offset - 2) +
-                        "deg, transparent 0 " +
-                        offset +
-                        "deg"
-                      );
-                    })
-                    .join(",") +
-                  ")",
-              }}
-            >
-              <div>
-                <ChartPie />
-                <b>{parts.length}</b>
-              </div>
-            </div>
-            <div className="grow">
-              {parts.map((x) => (
-                <button
-                  className="legend"
-                  key={x.c}
-                  onClick={() =>
-                    M({
-                      kind: "group",
-                      title: x.c,
-                      ids: list
-                        .filter((y) => y[field] === x.c)
-                        .map((y) => y.id),
-                    })
-                  }
-                >
-                  <em style={{ background: x.color }} />
-                  {x.c}
-                  <b>{((100 * x.n) / all).toFixed(1)}%</b>
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <small>Add a balance to see your allocation.</small>
-        )}
-      </section>
+        <div className="row">
+          <h2>{fmt(total(a))}</h2>
+          {change(a)}
+        </div>
+        {bar(a)}
+      </button>
     );
   }
-  const add = (type = "Asset", extra = {}) => {
-    if (demo && !reset()) return;
-    M({ kind: "edit", type, ...extra });
-  };
   const empty = (
     <section>
       <h2>Start your ledger</h2>
-      <p>
-        Add cash, a market holding or a debt to start tracking your net worth.
-      </p>
-      <button className="primary" onClick={() => add()}>
-        Add your first balance
-      </button>
+      <p>Add a balance or import your existing accounts.</p>
+      <button onClick={() => open({ kind: "choose" })}>Add balance</button>
+      <button onClick={() => open({ kind: "import" })}>Import data</button>
     </section>
   );
-  const chart = (a, formatter = fmt) =>
+  const chart = (a, formatter = fmt, color = "#bb68fa") =>
     a.length < 2 ? (
       <p>
         First balance recorded · {a[0].day}. A trend will appear with more
@@ -511,7 +507,7 @@ function Ledger({ record, save, lock, close }) {
       </p>
     ) : (
       <>
-        <Chart data={a} fmt={formatter} />
+        <Chart data={a} fmt={formatter} color={color} />
         <div className="row">
           <small>{a[0].day}</small>
           <small>{last(a).day}</small>
@@ -519,7 +515,7 @@ function Ledger({ record, save, lock, close }) {
         <Tabs list={Object.keys(periods)} active={range} on={T} />
       </>
     );
-  const projection = forecast(net, ...plan);
+
   const gain = sum(
     assets
       .filter((x) => x.sym && pos(x).cost && pos(x).p)
@@ -532,12 +528,17 @@ function Ledger({ record, save, lock, close }) {
       : filter === "Debts"
         ? debts
         : filter === "Investments"
-          ? assets.filter((x) => x.sym)
+          ? assets.filter((x) => x.sym || x.investment)
           : items;
   const market = (s) => {
     const r = quotes[s];
     return (
-      <button key={s} className="entry" onClick={() => M({ kind: "quote", s })}>
+      <button
+        key={s}
+        className="entry quote-row"
+        onClick={() => open({ kind: "quote", s })}
+      >
+        <Logo symbol={s} name={r?.name} />
         <div className="grow">
           {s} {alerts[s] && <Bell size={14} />}
           <small>{r?.name || "No saved quote"}</small>
@@ -560,60 +561,138 @@ function Ledger({ record, save, lock, close }) {
       </button>
     );
   };
-  const x = items.find((x) => x.id === modal?.id),
+  const x = d.items.find((x) => x.id === modal?.id),
     s = modal?.s,
     r = quotes[s];
+
+  const selected = x
+    ? [x]
+    : modal?.cat
+      ? byCat(modal.cat)
+      : modal?.currency
+        ? items.filter((i) => i.cur === modal.currency)
+        : items;
+  const projection = forecast(total(selected), ...plan);
   const reset = () => {
-    if (confirm("Discard the sample portfolio and start your own ledger?")) {
-      update({ ...initial(false), base, auto: d.auto, checked: 0 }, {});
-      go("Overview");
-      return true;
-    }
+    if (!confirm("Clear the sample portfolio and start your own ledger?"))
+      return false;
+    update(
+      { ...initial(false), pinnedCats: [], base, auto: d.auto, checked: 0 },
+      {},
+    );
+    go("Overview");
+    return true;
   };
   const remove = () => {
-    if (confirm("Delete this entry and all its history?")) {
-      update({ items: items.filter((y) => y !== x) });
+    if (confirm("Delete this item and all its records?")) {
+      update({ items: d.items.filter((i) => i !== x) });
       M(null);
     }
   };
-  function exportCSV() {
-    const cell = (v) =>
-      '"' +
-      String(v)
-        .replace(/^[=+@-]/, "'$&")
-        .replaceAll('"', '""') +
-      '"';
-    download(
-      "ledger.csv",
-      [
-        [
-          "Name",
-          "Category",
-          "Type",
-          "Symbol",
-          "Currency",
-          "Date",
-          "Quantity",
-          "Price",
-          "Unit cost",
-        ],
-        ...items.flatMap((y) =>
-          y.log.map((a) => [
-            y.name,
-            y.cat,
-            y.debt ? "Debt" : "Asset",
-            y.sym,
-            y.cur,
-            a.day,
-            a.q,
-            a.p,
-            a.cost,
-          ]),
-        ),
-      ]
-        .map((line) => line.map(cell).join(","))
-        .join("\r\n"),
-    ).catch(() => toast("Could not share file"));
+  const exportCSV = () =>
+    download("ledger.csv", csvExport(d.items)).catch(() =>
+      toast("Could not share CSV"),
+    );
+  async function preview(file, source) {
+    if (!file) return;
+    try {
+      const contents = await file.text();
+      const result =
+        source === "Sumio"
+          ? sumioImport(JSON.parse(contents), rates.rates)
+          : csvImport(contents, base, rates.rates);
+      open({ kind: "preview", source, ...result });
+    } catch (e) {
+      toast(
+        e instanceof SyntaxError
+          ? "Invalid JSON file"
+          : e.message || "Could not read this file",
+      );
+    }
+  }
+  function applyImport(merge) {
+    const next = merge
+      ? mergeLedger(d, modal.d)
+      : { ...modal.d, auto: d.auto, profile: d.profile };
+    if (
+      !merge &&
+      !demo &&
+      d.items.length &&
+      !confirm(
+        "Replace all balances and settings from your ledger? Export a backup first.",
+      )
+    )
+      return;
+    const imported = { d: next, quotes: merge ? quotes : {} };
+    latest.current = imported;
+    save(imported, activeLock.current);
+    go("Overview");
+    toast("Import complete");
+  }
+  function pick(feed) {
+    if (modal.watchOnly) {
+      const demoReset = demo && reset();
+      if (demo && !demoReset) return;
+      update(
+        { watch: unique([...latest.current.d.watch, feed.sym]) },
+        { ...latest.current.quotes, [feed.sym]: feed },
+      );
+      G("Markets");
+      M({ kind: "quote", s: feed.sym });
+      return;
+    }
+    const existing =
+      !demo && items.find((i) => i.sym === feed.sym && i.cur === feed.cur);
+    open({ kind: "edit", feed, id: existing?.id });
+  }
+  function done(item, feed) {
+    if (demo && !x && !reset()) return;
+    const current = latest.current;
+    const records = x
+      ? current.d.items.map((i) => (i.id === x.id ? item : i))
+      : [item, ...current.d.items];
+    const extra =
+      !x && !current.d.items.some((i) => i.cat === item.cat)
+        ? { pinnedCats: unique([...(current.d.pinnedCats || []), item.cat]) }
+        : {};
+    update(
+      { items: records, ...extra },
+      feed ? { ...current.quotes, [feed.sym]: feed } : current.quotes,
+    );
+    M(null);
+    toast("Balance saved");
+  }
+  function planControls() {
+    return (
+      <>
+        {" "}
+        <h2>Projection</h2>
+        <small>Estimated net worth after {plan[2]} years</small>
+        <h1>{fmt(last(projection).v)}</h1>
+        <Chart data={projection} fmt={fmt} />
+        {["Monthly savings · " + base, "Annual return (%)", "Years"].map(
+          (label, i) => (
+            <label key={label}>
+              {label} · {plan[i]}
+              <input
+                type="range"
+                min={[0, -10, 1][i]}
+                max={[base === "PKR" ? 500000 : 10000, 25, 50][i]}
+                step={i ? 1 : 50}
+                value={plan[i]}
+                onChange={(e) =>
+                  J(plan.map((v, j) => (j === i ? +e.target.value : v)))
+                }
+              />
+            </label>
+          ),
+        )}
+        <small>
+          Illustration only. Applies monthly compounding to net worth, excluding
+          taxes and inflation.
+        </small>
+      </>
+    );
   }
   async function restore(file) {
     if (!file) return;
@@ -648,16 +727,28 @@ function Ledger({ record, save, lock, close }) {
   return (
     <main>
       <header>
-        <div className="brand">
-          <i>
-            <ChartNoAxesCombined />
-          </i>
-          Peng Ledger
-        </div>
+        {!["Overview", "Explore"].includes(page) && (
+          <button aria-label="Back" onClick={back}>
+            <ChevronLeft />
+          </button>
+        )}
+        <h1>
+          {page === "Overview"
+            ? "Summary"
+            : page === "Settings"
+              ? "Profile"
+              : page}
+        </h1>
         <button aria-label="Hide balances" onClick={() => Y(!hidden)}>
           {hidden ? <EyeOff /> : <Eye />}
         </button>
-        {currency(base, (v) => update({ base: v }))}
+        <button
+          aria-label="Profile"
+          className="avatar"
+          onClick={() => go("Settings")}
+        >
+          {d.profile?.[0]?.toUpperCase() || <UserRound />}
+        </button>
       </header>
       <Updates settings={page === "Settings"} />
       {demo && (
@@ -671,76 +762,114 @@ function Ledger({ record, save, lock, close }) {
       {offline && <small>{offline}</small>}
       {page === "Overview" && (
         <>
-          <section className="hero">
-            <div className="row">
-              <strong>Net worth</strong>
-              <button
-                aria-label="Refresh"
-                disabled={busy || !d.auto}
-                onClick={refresh}
-              >
-                <RefreshCw className={busy ? "spin" : ""} />
-              </button>
-            </div>
-            <h1>{fmt(net)}</h1>
-            <div className="change">
-              {rel(delta)}{" "}
-              {trend[0].v !== 0 && pct((delta / Math.abs(trend[0].v)) * 100)}{" "}
-              <small>· {range === "All" ? "all time" : range}</small>
-            </div>
-            {items.length > 0 && chart(trend)}
-            <div className="totals">
-              {["Assets", "Debts"].map((t, i) => (
-                <button
-                  key={t}
-                  onClick={() => {
-                    go("Portfolio");
-                    B(t);
-                  }}
-                >
-                  <small>
-                    <em style={{ background: i ? "#ff8169" : "#1ec39a" }} />
-                    {i ? "Liabilities" : t}
-                  </small>
-                  {fmt(i ? owed : owned)}
-                </button>
-              ))}
-            </div>
-          </section>
-          {items.length ? allocation(assets) : empty}
-          <section>
-            <div className="row">
-              <h2>Highlights</h2>
-              <button onClick={() => M({ kind: "metric" })}>
-                <SlidersHorizontal /> Customize
-              </button>
-            </div>
-            {d.metrics.map((m, i) => (
-              <button
-                key={i}
-                className="entry"
-                onClick={() => M({ kind: "metric", index: i })}
-              >
-                <Star />
-                {m.name}
-                <b>{fmt(total(items.filter((y) => m.ids.includes(y.id))))}</b>
-              </button>
-            ))}
-            {fav.map(row)}
-            {!fav.length && !d.metrics.length && (
-              <small>Star holdings or create custom totals.</small>
+          <div className="row">
+            <h2>Favorites</h2>
+            <button onClick={() => open({ kind: "favorites" })}>Edit</button>
+          </div>
+          <button
+            className="card worth"
+            onClick={() => open({ kind: "worth" })}
+          >
+            {trend.length > 1 && (
+              <div className="spark">
+                <Chart data={trend} mini color="#c26cff" />
+              </div>
             )}
-          </section>
+            <strong>Net worth</strong>
+            <h1>{fmt(net)}</h1>
+            <div className="sub">{change(items)} today</div>
+          </button>
+          {pinned.filter((c) => groups.includes(c)).map(category)}
+          {fav.map((i) => (
+            <section key={i.id}>{row(i)}</section>
+          ))}
+          {d.metrics.map((m, index) => (
+            <button
+              key={index}
+              className="card"
+              onClick={() => open({ kind: "metric", index })}
+            >
+              {m.name}
+              <h2>{fmt(total(items.filter((i) => m.ids.includes(i.id))))}</h2>
+            </button>
+          ))}
+          {!items.length && empty}
           <section>
-            <button className="row" onClick={() => M({ kind: "plan" })}>
-              <TrendingUp /> Net worth projection <ChevronRight />
+            <button className="entry" onClick={() => go("Portfolio")}>
+              <Wallet />
+              Assets & liabilities
+              <ChevronRight />
+            </button>
+            <button className="entry" onClick={() => go("Markets")}>
+              <TrendingUp />
+              Watchlist
+              <ChevronRight />
+            </button>
+            <button className="entry" onClick={() => open({ kind: "import" })}>
+              <FileInput /> Import data
+              <ChevronRight />
             </button>
           </section>
         </>
       )}
+      {page === "Explore" && (
+        <>
+          <section>
+            <button className="entry" onClick={() => go("Portfolio")}>
+              <Wallet />
+              All accounts
+              <ChevronRight />
+            </button>
+            <button className="entry" onClick={() => go("Markets")}>
+              <TrendingUp />
+              Markets & alerts
+              <ChevronRight />
+            </button>
+            <button className="entry" onClick={() => open({ kind: "plan" })}>
+              <ChartNoAxesCombined />
+              Projections
+              <ChevronRight />
+            </button>
+            <button className="entry" onClick={() => open({ kind: "metric" })}>
+              <SlidersHorizontal />
+              Custom indicator
+              <ChevronRight />
+            </button>
+          </section>
+          <Tabs
+            list={["Categories", "Currencies"]}
+            active={groupBy}
+            on={setGroupBy}
+          />
+          {groupBy === "Categories"
+            ? groups.map(category)
+            : unique(items.map((i) => i.cur)).map((c) => {
+                const group = items.filter((i) => i.cur === c);
+                return (
+                  <button
+                    className="card"
+                    key={c}
+                    onClick={() => open({ kind: "group", currency: c })}
+                  >
+                    <strong>
+                      {c} · {currencyName(c)}
+                    </strong>
+                    <h2>{fmt(total(group))}</h2>
+                    {bar(group)}
+                  </button>
+                );
+              })}
+          {!items.length && empty}
+          {archived.length > 0 && (
+            <>
+              <h2>Archived</h2>
+              <section>{archived.map(row)}</section>
+            </>
+          )}
+        </>
+      )}
       {page === "Portfolio" && (
         <>
-          <h1>Portfolio</h1>
           <Tabs
             list={["All", "Assets", "Debts", "Investments"]}
             active={filter}
@@ -766,7 +895,7 @@ function Ledger({ record, save, lock, close }) {
               )
               .map(row)}
           </section>
-          {!items.length ? empty : allocation(filter === "All" ? assets : list)}
+          {!items.length && empty}
           <section>
             <h2>Financial snapshot</h2>
             <p>
@@ -786,7 +915,7 @@ function Ledger({ record, save, lock, close }) {
       {page === "Markets" && (
         <>
           <div className="row">
-            <h1>Markets</h1>
+            <strong>Market prices</strong>
             <button disabled={busy || !d.auto} onClick={refresh}>
               <RefreshCw className={busy ? "spin" : ""} /> Refresh
             </button>
@@ -794,10 +923,8 @@ function Ledger({ record, save, lock, close }) {
           <section>
             <div className="row">
               <h2>Watchlist</h2>
-              <button
-                onClick={() => (!demo || reset()) && M({ kind: "watch" })}
-              >
-                <Plus /> Ticker
+              <button onClick={() => open({ kind: "find", watchOnly: true })}>
+                <Search /> Find
               </button>
             </div>
             {symbols.map(market)}
@@ -830,12 +957,76 @@ function Ledger({ record, save, lock, close }) {
 
       {page === "Settings" && (
         <>
-          <h1>Settings</h1>
           <section>
-            <h2>Preferences</h2>
-            <div className="row">
-              Display currency {currency(base, (v) => update({ base: v }))}
+            <div className="profile">
+              <div className="avatar">
+                {d.profile?.[0]?.toUpperCase() || <UserRound />}
+              </div>
+              <button
+                onClick={() => {
+                  const name = prompt("Your display name", d.profile || "");
+                  if (name != null) update({ profile: name.trim() });
+                }}
+              >
+                {d.profile || "Set your name"} <PenLine />
+              </button>
+              <small>Local profile · This device</small>
             </div>
+            <button className="entry" onClick={() => go("Markets")}>
+              <Bell />
+              Price alerts
+              <ChevronRight />
+            </button>
+          </section>
+          <h2>Import & export</h2>
+          <section>
+            <button className="entry" onClick={() => open({ kind: "import" })}>
+              <FileInput />
+              Import from Sumio or CSV
+              <ChevronRight />
+            </button>
+            <button
+              className="entry"
+              onClick={async () => {
+                try {
+                  await download(
+                    "peng-ledger-" + today + ".json",
+                    await seal(record, lock),
+                  );
+                } catch {
+                  toast("Export failed");
+                }
+              }}
+            >
+              Export backup · {lock ? "encrypted" : "plain JSON"}
+              <ChevronRight />
+            </button>
+            <label className="entry">
+              Restore backup
+              <input
+                type="file"
+                hidden
+                onChange={(e) => restore(e.target.files[0])}
+              />
+              <ChevronRight />
+            </label>
+            <button className="entry" onClick={exportCSV}>
+              Export history as CSV <ChevronRight />
+            </button>
+            <p>
+              Stored only on this device. Export before uninstalling. Shared
+              files may remain in the app cache.
+            </p>
+          </section>
+
+          <h2>Preferences</h2>
+          <section>
+            <div className="caption">Display currency</div>
+            <Currency
+              units={units}
+              value={base}
+              onChange={(v) => update({ base: v })}
+            />
             <label className="entry">
               Automatic prices & FX
               <input
@@ -846,8 +1037,8 @@ function Ledger({ record, save, lock, close }) {
             </label>
             <p>
               Prices refresh every 15 minutes while open. Yahoo Finance receives
-              ticker symbols. FX uses daily USD rates, including for historical
-              charts.
+              search terms and ticker symbols. FX uses daily USD rates,
+              including for historical charts.
             </p>
             <small>
               Rates by{" "}
@@ -867,41 +1058,9 @@ function Ledger({ record, save, lock, close }) {
                 Lock now
               </button>
             )}
-            <button
-              className="entry"
-              onClick={async () => {
-                try {
-                  await download(
-                    "peng-ledger-" + today + ".json",
-                    await seal(record, lock),
-                  );
-                } catch {
-                  toast("Export failed");
-                }
-              }}
-            >
-              Share backup · {lock ? "encrypted" : "plain JSON"}
-              <ChevronRight />
-            </button>
-            <label className="entry">
-              Restore backup
-              <input
-                type="file"
-                hidden
-                onChange={(e) => restore(e.target.files[0])}
-              />
-              <ChevronRight />
-            </label>
-            <button className="entry" onClick={exportCSV}>
-              Share history as plain CSV <ChevronRight />
-            </button>
-            <p>
-              Stored only on this device. Export before uninstalling. Shared
-              files may remain in the app cache.
-            </p>
           </section>
-          <section>
-            <h2>Category colors</h2>
+          <details>
+            <summary>Category colors</summary>
             {cats.map((c) => (
               <label className="entry" key={c}>
                 {c}
@@ -914,140 +1073,399 @@ function Ledger({ record, save, lock, close }) {
                 />
               </label>
             ))}
-          </section>
+          </details>
         </>
       )}
       <nav>
-        {pages.map((p, i) => {
-          const Icon = [LayoutGrid, Wallet, ChartNoAxesCombined, Settings][i];
-          return (
-            <React.Fragment key={p}>
-              {i === 2 && (
-                <button className="plus" aria-label="Add" onClick={() => add()}>
-                  <Plus />
-                </button>
-              )}
-              <button
-                className={page === p ? "current" : ""}
-                onClick={() => go(p)}
-              >
-                <Icon />
-                {p}
-              </button>
-            </React.Fragment>
-          );
-        })}
+        <button
+          className={page === "Overview" ? "current" : ""}
+          onClick={() => go("Overview")}
+        >
+          <Notebook />
+          Summary
+        </button>
+        <button
+          className="plus"
+          aria-label="Add"
+          onClick={() => open({ kind: "choose" })}
+        >
+          <Plus />
+        </button>
+        <button
+          className={
+            ["Explore", "Portfolio", "Markets"].includes(page) ? "current" : ""
+          }
+          onClick={() => go("Explore")}
+        >
+          <Compass />
+          Explore
+        </button>
       </nav>
       {modal && (
-        <div className="shade" onClick={() => M(null)}>
-          <article key={modal.kind} onClick={(e) => e.stopPropagation()}>
-            <button
-              className="dismiss"
-              aria-label="Close"
-              onClick={() => M(null)}
-            >
-              <X />
-            </button>
-            {modal.kind === "edit" && (
-              <Editor
-                {...{
-                  x,
-                  modal,
-                  cats,
-                  base,
-                  currency,
-                  units,
-                  auto: d.auto,
-                  toast,
-                  demo,
-                }}
-                done={(item, feed) => {
-                  update(
-                    {
-                      items: x
-                        ? items.map((y) => (y === x ? item : y))
-                        : [item, ...items],
-                    },
-                    feed
-                      ? { ...latest.current.quotes, [item.sym]: feed }
-                      : latest.current.quotes,
-                  );
-                  M(null);
-                  toast("Balance saved");
-                }}
+        <div className="shade">
+          <article key={modal.kind}>
+            <div className="top">
+              <button aria-label="Back" onClick={back}>
+                <ChevronLeft />
+                {modal.previous ? "Back" : "Close"}
+              </button>
+              {modal.previous && (
+                <button onClick={() => M(null)}>Cancel</button>
+              )}
+            </div>
+            {modal.kind === "choose" && (
+              <Choose open={open} importFile={() => open({ kind: "import" })} />
+            )}
+            {modal.kind === "find" && (
+              <Finder
+                filter={modal.filter}
+                items={demo ? [] : items}
+                quotes={quotes}
+                units={units}
+                pick={pick}
               />
             )}
-            {modal.kind === "detail" && x && (
+            {modal.kind === "edit" && (
+              <Editor {...{ x, modal, cats, units, base, done, toast }} />
+            )}
+            {modal.kind === "import" && (
               <>
-                <h2>{x.name}</h2>
-                <small>
-                  {x.cat} · {x.cur} {x.sym}
-                </small>
-                <h1>{fmt(total([x]))}</h1>
-                {x.sym && (
-                  <p>
-                    {hidden ? "••" : pos(x).q} units × {fmt(pos(x).p, x.cur)}{" "}
-                    {pos(x).cost > 0 &&
-                      " · " + pct(100 * (pos(x).p / pos(x).cost - 1))}{" "}
-                  </p>
-                )}
-                {chart(history([x]))}
-                <div className="row">
-                  <button
-                    className="primary"
-                    onClick={() => M({ kind: "edit", id: x.id })}
-                  >
-                    <PenLine /> Update balance
-                  </button>
-                  <button
-                    onClick={() =>
-                      update({
-                        items: items.map((y) =>
-                          y === x ? { ...y, pin: !y.pin } : y,
-                        ),
-                      })
-                    }
-                  >
-                    <Star fill={x.pin ? "currentColor" : "none"} />
-                  </button>
-                  <button className="neg" onClick={remove}>
-                    <Trash2 />
-                  </button>
-                </div>
-                {x.sym && (
-                  <button onClick={() => M({ kind: "quote", s: x.sym })}>
-                    Market details <ChevronRight />
-                  </button>
-                )}
-                <h3>Balance history</h3>
-                {[...x.log].reverse().map((a) => (
-                  <div className="entry" key={a.day}>
-                    {a.day}
-                    <b>{fmt(a.q * a.p, x.cur)}</b>
-                    {x.log.length > 1 && (
-                      <button
-                        onClick={() => {
-                          if (confirm("Remove this balance?"))
-                            update({
-                              items: items.map((y) =>
-                                y === x
-                                  ? { ...y, log: y.log.filter((l) => l !== a) }
-                                  : y,
-                              ),
-                            });
+                <h2>Import data</h2>
+                <section>
+                  {["Sumio", "CSV"].map((source) => (
+                    <label key={source} className="entry">
+                      <FileInput />
+                      <div className="grow">
+                        {source === "Sumio" ? "Sumio JSON" : "Peng Ledger CSV"}
+                        <small>
+                          {source === "Sumio"
+                            ? "Import accounts, favorites and history"
+                            : "Use a previous CSV export"}
+                        </small>
+                      </div>
+                      <input
+                        hidden
+                        type="file"
+                        onChange={(e) => {
+                          preview(e.target.files[0], source);
+                          e.target.value = "";
                         }}
-                      >
-                        <X />
-                      </button>
-                    )}
-                  </div>
-                ))}
+                      />
+                      <ChevronRight />
+                    </label>
+                  ))}
+                  <label className="entry">
+                    <Archive />
+                    Restore Peng Ledger backup
+                    <input
+                      hidden
+                      type="file"
+                      onChange={(e) => {
+                        restore(e.target.files[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                    <ChevronRight />
+                  </label>
+                </section>
+                <p>
+                  Files are read on your device. You can review the import
+                  before saving.
+                </p>
               </>
             )}
-            {modal.kind === "group" && (
+            {modal.kind === "preview" && (
               <>
-                <h2>{modal.title}</h2>
-                {items.filter((y) => modal.ids.includes(y.id)).map(row)}
+                <h2>Review {modal.source} import</h2>
+                <p>
+                  {modal.d.base} · {modal.d.items.length} items ·{" "}
+                  {sum(modal.d.items.map((i) => i.log.length))} records
+                </p>
+                <section>
+                  {modal.d.items.map((i) => (
+                    <div key={i.id} className="entry">
+                      <div className="grow">
+                        {i.name}
+                        <small>
+                          {i.archived ? "Archived · " : ""}
+                          {i.cat} {i.sym}
+                        </small>
+                      </div>
+                      {fmt(last(i.log).p * last(i.log).q, i.cur)}
+                    </div>
+                  ))}
+                </section>
+                {modal.warnings.map((w) => (
+                  <p key={w}>{w}</p>
+                ))}
+                <p>
+                  Converted totals may change with current prices and exchange
+                  rates. Archived items are excluded.
+                </p>
+                {!demo && d.items.length > 0 && (
+                  <>
+                    <button
+                      className="primary"
+                      onClick={() => applyImport(true)}
+                    >
+                      Add new items only
+                    </button>
+                    <small>
+                      Existing IDs are skipped. Your display currency stays the
+                      same.
+                    </small>
+                  </>
+                )}
+                <button
+                  className={demo || !d.items.length ? "primary" : "neg"}
+                  onClick={() => applyImport(false)}
+                >
+                  {demo
+                    ? "Replace samples and import"
+                    : d.items.length
+                      ? "Replace current ledger"
+                      : "Import balances"}
+                </button>
+              </>
+            )}
+            {modal.kind === "favorites" && (
+              <>
+                <h2>Edit favorites</h2>
+                <h4>Categories</h4>
+                <section>
+                  {groups.map((c) => (
+                    <button
+                      key={c}
+                      className="entry"
+                      onClick={() =>
+                        update({
+                          pinnedCats: pinned.includes(c)
+                            ? pinned.filter((v) => v !== c)
+                            : [...pinned, c],
+                        })
+                      }
+                    >
+                      {c}
+                      <Star fill={pinned.includes(c) ? "#ffbb43" : "none"} />
+                    </button>
+                  ))}
+                </section>
+                <h4>Accounts</h4>
+                <section>
+                  {items.map((i) => (
+                    <button
+                      key={i.id}
+                      className="entry"
+                      onClick={() =>
+                        update({
+                          items: d.items.map((y) =>
+                            y === i ? { ...i, pin: !i.pin } : y,
+                          ),
+                        })
+                      }
+                    >
+                      {i.name}
+                      <Star fill={i.pin ? "#ffbb43" : "none"} />
+                    </button>
+                  ))}
+                </section>
+                <button onClick={() => open({ kind: "metric" })}>
+                  Create custom indicator
+                </button>
+              </>
+            )}
+            {["worth", "group", "detail"].includes(modal.kind) && (
+              <>
+                <div className="center">
+                  <h2>
+                    {x?.name ||
+                      modal.cat ||
+                      (modal.currency
+                        ? currencyName(modal.currency)
+                        : "Net worth")}
+                  </h2>
+                  <h1>{fmt(total(selected))}</h1>
+                  {change(selected)}
+                  <small>Since yesterday</small>
+                </div>
+                {!x && (
+                  <Tabs
+                    list={["History", "Projection"]}
+                    active={mode}
+                    on={setMode}
+                  />
+                )}
+                {mode === "History" ? (
+                  chart(
+                    history(selected),
+                    fmt,
+                    x?.color ||
+                      (modal.cat || x?.cat
+                        ? tint(modal.cat || x?.cat)
+                        : "#be6ff7"),
+                  )
+                ) : (
+                  <>{planControls()}</>
+                )}
+                {modal.kind === "worth" && (
+                  <>
+                    <h2>Assets vs liabilities</h2>
+                    <section>
+                      <div className="strip big">
+                        <span style={{ flex: owned, background: "#24c5d3" }} />
+                        <span style={{ flex: owed, background: "#fc7294" }} />
+                      </div>
+                      <div className="row">
+                        Assets<b>{fmt(owned)}</b>
+                      </div>
+                      <div className="row">
+                        Liabilities<b>{fmt(owed)}</b>
+                      </div>
+                    </section>
+                    {groups.map(category)}
+                  </>
+                )}
+                {(modal.cat || modal.currency) && (
+                  <>
+                    <h2>Allocation</h2>
+                    <section>
+                      {bar(selected)}
+                      {selected.map(row)}
+                    </section>
+                    {!modal.currency && (
+                      <button onClick={() => open({ kind: "favorites" })}>
+                        Edit favorites
+                      </button>
+                    )}
+                  </>
+                )}
+                {x && (
+                  <>
+                    {x.sym && (
+                      <button
+                        className="entry"
+                        onClick={() => open({ kind: "quote", s: x.sym })}
+                      >
+                        <TrendingUp />
+                        View {x.sym} chart · {hidden ? "••" : pos(x).q} units
+                        <ChevronRight />
+                      </button>
+                    )}
+                    <section>
+                      <button
+                        className="entry"
+                        onClick={() => open({ kind: "records", id: x.id })}
+                      >
+                        <History />
+                        History & updates
+                        <ChevronRight />
+                      </button>
+                      <div className="entry">
+                        Category<b>{x.cat}</b>
+                      </div>
+                      <div className="entry">
+                        Native value<b>{fmt(pos(x).q * pos(x).p, x.cur)}</b>
+                      </div>
+                      <button
+                        className="entry"
+                        onClick={() =>
+                          update({
+                            items: d.items.map((y) =>
+                              y === x ? { ...x, pin: !x.pin } : y,
+                            ),
+                          })
+                        }
+                      >
+                        {x.pin ? "Remove from favorites" : "Add to favorites"}
+                        <Star />
+                      </button>
+                    </section>
+                    <button
+                      className="primary"
+                      onClick={() => open({ kind: "edit", id: x.id })}
+                    >
+                      Update balance
+                    </button>
+                    <div className="row">
+                      <button
+                        onClick={() => {
+                          update({
+                            items: d.items.map((y) =>
+                              y === x ? { ...x, archived: !x.archived } : y,
+                            ),
+                          });
+                          M(null);
+                        }}
+                      >
+                        {x.archived ? "Restore from archive" : "Archive"}
+                      </button>
+                      <button className="neg" onClick={remove}>
+                        <Trash2 />
+                        Delete item
+                      </button>
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+            {modal.kind === "records" && x && (
+              <>
+                <div className="row">
+                  <h2>Records</h2>
+                  <button onClick={() => open({ kind: "edit", id: x.id })}>
+                    <Plus />
+                    Add record
+                  </button>
+                </div>
+                <Tabs
+                  list={["History", "Future"]}
+                  active={future}
+                  on={setFuture}
+                />
+                <p>Tap a record to edit it.</p>
+                <section>
+                  {[...x.log]
+                    .reverse()
+                    .filter((a) => a.day > today === (future === "Future"))
+                    .map((a) => (
+                      <div className="entry" key={a.day}>
+                        <button
+                          className="grow row"
+                          onClick={() =>
+                            open({ kind: "edit", id: x.id, record: a })
+                          }
+                        >
+                          {x.investment || x.sym
+                            ? (hidden ? "••" : a.q) + " units"
+                            : fmt(a.p, x.cur)}{" "}
+                          <small>{a.day}</small>
+                        </button>
+                        {x.log.length > 1 && (
+                          <button
+                            aria-label="Delete record"
+                            onClick={() => {
+                              if (confirm("Delete this record?"))
+                                update({
+                                  items: d.items.map((i) =>
+                                    i === x
+                                      ? {
+                                          ...x,
+                                          log: x.log.filter((v) => v !== a),
+                                        }
+                                      : i,
+                                  ),
+                                });
+                            }}
+                          >
+                            <X />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  {!x.log.some(
+                    (a) => a.day > today === (future === "Future"),
+                  ) && <p>No records yet.</p>}
+                </section>
               </>
             )}
             {modal.kind === "metric" && (
@@ -1101,87 +1519,14 @@ function Ledger({ record, save, lock, close }) {
                 )}
               </form>
             )}
-            {modal.kind === "plan" && (
-              <>
-                <h2>Projection</h2>
-                <small>Estimated net worth after {plan[2]} years</small>
-                <h1>{fmt(last(projection).v)}</h1>
-                <Chart data={projection} fmt={fmt} />
-                {[
-                  "Monthly savings · " + base,
-                  "Annual return (%)",
-                  "Years",
-                ].map((label, i) => (
-                  <label key={label}>
-                    {label} · {plan[i]}
-                    <input
-                      type="range"
-                      min={[0, -10, 1][i]}
-                      max={[base === "PKR" ? 500000 : 10000, 25, 50][i]}
-                      step={i ? 1 : 50}
-                      value={plan[i]}
-                      onChange={(e) =>
-                        J(plan.map((v, j) => (j === i ? +e.target.value : v)))
-                      }
-                    />
-                  </label>
-                ))}
-                <small>
-                  Illustration only. Applies monthly compounding to net worth,
-                  excluding taxes and inflation.
-                </small>
-              </>
-            )}
-            {modal.kind === "watch" && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const k = ticker(e.target.symbol.value);
-                  try {
-                    const feed = await quote(k);
-                    update(
-                      { watch: unique([...watch, k]) },
-                      { ...latest.current.quotes, [k]: feed },
-                    );
-                    M({ kind: "quote", s: k });
-                  } catch (err) {
-                    toast(err.message);
-                  }
-                }}
-              >
-                <h2>Watch a market</h2>
-                <Field
-                  name="symbol"
-                  label="Ticker symbol"
-                  placeholder="AAPL, VOO, BTC-USD, GC=F"
-                />
-                <small>Looks up this ticker on Yahoo Finance.</small>
-                <button className="primary">
-                  <Search /> Look up & save
-                </button>
-              </form>
-            )}
+            {modal.kind === "plan" && planControls()}{" "}
             {modal.kind === "quote" && (
               <>
-                <h2>{s}</h2>
+                {!r && <h2>{s}</h2>}
+                {!r && <p>No quote available. Refresh prices in Markets.</p>}
                 {r && (
                   <>
-                    <small>{r.name}</small>
-                    <h1>{fmt(r.p, r.cur)}</h1>
-                    <span>
-                      {pct(r.change)} · {new Date(r.time).toLocaleString()}
-                    </span>
-                    {chart(
-                      r.points
-                        .filter(
-                          (a) =>
-                            range === "All" ||
-                            a.day >= date(periods[range]) ||
-                            a === last(r.points),
-                        )
-                        .map((a) => ({ ...a, v: a.p })),
-                      (v) => fmt(v, r.cur),
-                    )}
+                    <Market symbol={s} quote={r} fmt={fmt} hidden={hidden} />
                     <form
                       onSubmit={async (e) => {
                         e.preventDefault();
@@ -1215,7 +1560,7 @@ function Ledger({ record, save, lock, close }) {
                     </form>
                     <button
                       className="entry"
-                      onClick={() => add("Investment", { s, feed: r })}
+                      onClick={() => pick({ ...r, sym: s })}
                     >
                       Add holding <Plus />
                     </button>
@@ -1286,170 +1631,6 @@ function Ledger({ record, save, lock, close }) {
       )}
       {msg && <div className="toast">{msg}</div>}
     </main>
-  );
-}
-function Editor({
-  x,
-  modal,
-  base,
-  currency,
-  cats,
-  units,
-  auto,
-  toast,
-  done,
-  demo,
-}) {
-  const [type, U] = state(
-      x ? (x.debt ? "Debt" : x.sym ? "Investment" : "Asset") : modal.type,
-    ),
-    [cur, C] = state(x?.cur || modal.feed?.cur || base),
-    [busy, W] = state(false);
-  const a = x && last(x.log),
-    invest = type === "Investment";
-  async function submit(e) {
-    e.preventDefault();
-    const form = new FormData(e.target),
-      get = (k) => String(form.get(k) || "").trim();
-    let p = +get("price"),
-      sym = invest ? ticker(get("sym")) : "",
-      feed,
-      c = cur;
-    if (invest && !/^[A-Z0-9.^=-]{1,24}$/.test(sym))
-      return toast("Enter a valid ticker");
-    if (invest && auto && !demo) {
-      W(true);
-      try {
-        feed = await quote(sym);
-        if (!units.includes(feed.cur) || (x && feed.cur !== cur))
-          return toast("Unsupported or changed market currency");
-        c = feed.cur;
-        p =
-          feed.points.findLast((l) => l.day <= get("day"))?.p ??
-          (get("day") === date() ? feed.p : p);
-      } catch (err) {
-        if (!p) return toast(err.message + " Enter a manual price.");
-        toast("Using manual price");
-      } finally {
-        W(false);
-      }
-    }
-    if (invest && !p) return toast("Enter a unit price");
-    const day = get("day"),
-      log = [
-        ...(x?.log || []).filter((l) => l.day !== day),
-        { day, p, q: invest ? +get("quantity") : 1, cost: +get("cost") },
-      ].sort((a, b) => a.day.localeCompare(b.day));
-    const name = get("name") || feed?.name || sym;
-    if (!name) return toast("Enter a name");
-    done(
-      {
-        id: x?.id || crypto.randomUUID(),
-        name,
-        cur: c,
-        sym,
-        cat: get("custom") || get("category"),
-        debt: type === "Debt",
-        pin: x?.pin || false,
-        log,
-      },
-      feed,
-    );
-  }
-  return (
-    <form onSubmit={submit}>
-      <h2>{x ? "Update balance" : "New entry"}</h2>
-      {!x && (
-        <Tabs list={["Asset", "Investment", "Debt"]} active={type} on={U} />
-      )}
-      {invest && (
-        <>
-          <Field
-            name="sym"
-            label="Market ticker"
-            placeholder="AAPL, VOO or BTC-USD"
-            readOnly={!!x}
-            defaultValue={x?.sym || modal.s}
-          />
-          <small>
-            {auto && !demo
-              ? "Market price and currency fetched on save. Enter a fallback price for offline use."
-              : "Enter a manual price. Sample holdings use manual values."}
-          </small>
-        </>
-      )}
-      <Field
-        label="Name"
-        name="name"
-        required={!invest}
-        defaultValue={x?.name || modal.feed?.name}
-        placeholder={invest ? "Use market name" : "e.g. Everyday account"}
-      />
-      <div className="pair" key={type}>
-        <label>
-          Category
-          <select
-            name="category"
-            defaultValue={
-              x?.cat || (invest ? "Stocks" : type === "Debt" ? "Loans" : "Cash")
-            }
-          >
-            {cats.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        </label>
-        <label>Currency{x ? <strong>{cur}</strong> : currency(cur, C)}</label>
-      </div>
-      <Field
-        label="Custom category (optional)"
-        name="custom"
-        required={false}
-      />
-      {invest && (
-        <div className="pair">
-          <Field
-            label="Total units"
-            name="quantity"
-            type="number"
-            step="any"
-            min="0"
-            defaultValue={a?.q}
-          />
-          <Field
-            label="Avg. unit cost"
-            name="cost"
-            type="number"
-            step="any"
-            min="0"
-            required={false}
-            defaultValue={a?.cost}
-          />
-        </div>
-      )}
-      <Field
-        label={invest ? "Unit price" : "Balance"}
-        type="number"
-        name="price"
-        step="any"
-        min="0"
-        required={!invest || !auto || demo}
-        defaultValue={a?.p ?? modal.feed?.p}
-      />
-      <Field
-        type="date"
-        label="Effective date"
-        name="day"
-        max={date()}
-        defaultValue={date()}
-      />
-      <small>
-        Enter the new total. Saving replaces any entry on this date.
-      </small>
-      <button disabled={busy} className="primary">
-        {busy ? "Getting quote…" : "Save balance"}
-      </button>
-    </form>
   );
 }
 createRoot(document.getElementById("root")).render(<Vault />);

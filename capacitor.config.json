@@ -2,5 +2,6 @@
   "appId": "com.pengopal.ledger",
   "appName": "Peng Ledger",
   "webDir": "dist",
+  "plugins": { "SystemBars": { "style": "DARK" } },
   "android": { "adjustMarginsForEdgeToEdge": "force" }
 }

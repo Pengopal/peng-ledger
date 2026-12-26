@@ -67,6 +67,7 @@ export function position(item, day, quotes) {
   if (!a) return { q: 0, p: 0, cost: 0 };
   const price =
     item.sym &&
+    quotes[item.sym]?.cur === item.cur &&
     quotes[item.sym]?.points.findLast((l) => l.day <= day && l.day >= a.day);
   return { ...a, p: price ? price.p : a.p };
 }
@@ -102,6 +103,10 @@ export function parseQuote(data) {
   points.push({ day, p });
   return {
     name: m.longName || m.shortName || m.symbol,
+    sym: m.symbol,
+    code: m.exchangeName,
+    exchange: m.fullExchangeName || m.exchangeName,
+    type: m.instrumentType,
     p,
     cur,
     time,

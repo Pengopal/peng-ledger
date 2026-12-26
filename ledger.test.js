@@ -20,6 +20,7 @@ const stock = {
 };
 const feed = {
   AAPL: {
+    cur: "USD",
     points: [
       { day: "2025-01-20", p: 125 },
       { day: "2025-02-10", p: 130 },
@@ -89,4 +90,132 @@ test("release matches exact filename and requires digest and newer version", () 
   assert.throws(() => releaseInfo({ ...r, assets: [] }, "1.0.0"));
   r.assets[0].digest = "";
   assert.throws(() => releaseInfo(r, "1.0.0"));
+});
+
+import { sumioImport, mergeLedger, csvExport, csvImport } from "./imports.js";
+import { filterCurrencies, currencyName } from "./currencies.js";
+test("all currencies have searchable names and codes", () => {
+  const codes = Object.keys(rates.rates);
+  for (const c of codes) {
+    assert.notEqual(currencyName(c), c);
+    assert.equal(filterCurrencies(codes, c, "USD")[0], c);
+    assert.ok(filterCurrencies(codes, currencyName(c), "USD").includes(c));
+  }
+  assert.ok(filterCurrencies(codes, "rupee", "USD").includes("PKR"));
+});
+const sample = () => ({
+  sumio: { exportVersion: 1 },
+  app: {
+    currency: "EUR",
+    favouriteIndicators: ["category#usstocks", "item#2"],
+  },
+  data: {
+    categories: [{ id: "usstocks" }, { id: "creditcards" }],
+    items: [
+      {
+        id: 1,
+        description: "Example",
+        impact: "positive",
+        symbolId: "MSFT:XNGS",
+        piecePrice: 15,
+        categoryId: "usstocks",
+        money: { 45: "USD" },
+        quantity: 3,
+        history: [
+          { validFrom: "2024-04-04", quantity: 3 },
+          { validFrom: "2024-02-03", quantity: 2 },
+        ],
+      },
+      {
+        id: 2,
+        description: "Card, A",
+        impact: "negative",
+        categoryId: "creditcards",
+        quantity: 5,
+        money: { 5: "EUR" },
+        history: [{ validFrom: "2024-02-02", quantity: 5, value: 5 }],
+      },
+    ],
+    archivedItems: [
+      {
+        id: 3,
+        description: "Retired",
+        impact: "positive",
+        categoryId: "cash",
+        quantity: 0,
+        money: { 0: "GBP" },
+        created: "2021-04-10",
+      },
+    ],
+  },
+});
+test("Sumio preserves categories, historical units, debt, favorites and archive", () => {
+  const { d, warnings } = sumioImport(sample(), rates.rates);
+  assert.equal(d.base, "EUR");
+  assert.deepEqual(d.pinnedCats, ["US Stocks"]);
+  assert.deepEqual(
+    d.items[0].log.map((h) => h.q),
+    [2, 3],
+  );
+  assert.equal(d.items[0].sym, "MSFT");
+  assert.ok(d.items[1].debt && d.items[1].pin && d.items[2].archived);
+  assert.ok(warnings.length);
+  assert.equal(mergeLedger(d, d).items.length, 3);
+  const csv = csvImport(csvExport(d.items), d.base, rates.rates).d;
+  assert.equal(csv.items[1].name, "Card, A");
+  assert.ok(csv.items[2].archived);
+  assert.equal(csv.items[0].log[1].p, 15);
+});
+test("rejects malformed files and avoids guessing a foreign stock symbol", () => {
+  assert.throws(() => sumioImport({}, rates.rates));
+  assert.throws(() => csvImport("bad,data", "USD", rates.rates));
+  const copy = sample();
+  copy.data.items[0].symbolId = "ABC:ZZZZ";
+  assert.equal(sumioImport(copy, rates.rates).d.items[0].sym, "");
+  copy.data.items[0].money = { 45: "ZZZ" };
+  assert.throws(() => sumioImport(copy, rates.rates));
+});
+
+import { readSeries, movingAverage } from "./series.js";
+test("chart verifies the symbol and trading currency and skips missing bars", () => {
+  const data = {
+    chart: {
+      result: [
+        {
+          meta: { currency: "GBp", symbol: "EX.L", previousClose: 200 },
+          timestamp: [1, 2, 3],
+          indicators: {
+            quote: [
+              {
+                close: [195, null, 212],
+                open: [188, null, 196],
+                high: [212, null, 224],
+                low: [182, null, 194],
+                volume: [25, null, 51],
+              },
+            ],
+          },
+        },
+      ],
+    },
+  };
+  const series = readSeries(data, "EX.L", "GBP");
+  assert.equal(series.previous, 2);
+  assert.deepEqual(
+    series.points.map((b) => b.p),
+    [1.95, 2.12],
+  );
+  assert.equal(series.points[1].high, 2.24);
+  assert.equal(series.points[1].volume, 51);
+  assert.throws(() => readSeries(data, "OTHER", "GBP"));
+  assert.throws(() => readSeries(data, "EX.L", "USD"));
+});
+test("moving averages require a full window and roll forward", () => {
+  assert.deepEqual(
+    movingAverage(
+      [1, 2, 3, 4, 5].map((p) => ({ p })),
+      3,
+    ),
+    [null, null, 2, 3, 4],
+  );
 });

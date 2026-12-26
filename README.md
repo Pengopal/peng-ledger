@@ -17,8 +17,8 @@
 
 <p align="center">
   <img src="docs/images/overview.png" width="30%" alt="Net worth history and asset allocation">
-  <img src="docs/images/portfolio.png" width="30%" alt="Balances and investments in a sample portfolio">
-  <img src="docs/images/markets.png" width="30%" alt="Watchlist with market prices and sparklines">
+  <img src="docs/images/add.png" width="30%" alt="Choose an asset or liability">
+  <img src="docs/images/currency.png" width="30%" alt="Search by currency name or ISO code">
 </p>
 
 ## The problem
@@ -29,11 +29,12 @@ Your savings might be in rupees, your stock portfolio in dollars and your credit
 
 | Screen | What you can do |
 | --- | --- |
-| Overview | Explore the net worth chart, compare asset categories or currencies, pin balances and build custom totals. |
+| Summary | Tap net worth or a favorite category to see its history and projections. |
+| Explore | Browse accounts by category or currency, view archived items and build custom totals. |
 | Portfolio | Find accounts, update dated balances and share counts, and compare investment values with average purchase costs. |
-| Markets | Watch symbols, check the latest quote time and set price alerts. |
+| Markets | Recognize companies by logo, inspect price and volume charts, and set alerts. |
 | Projections | Adjust savings, annual growth and the number of years to explore different scenarios. |
-| Settings | Change currency, customize category colors, encrypt the ledger, transfer backups or check for updates. |
+| Profile | Search currencies by name or code, change category colors, encrypt the ledger, import data or check for updates. |
 
 ## Install
 
@@ -41,16 +42,26 @@ Download the signed APK from [GitHub Releases](https://github.com/Pengopal/peng-
 
 ## Getting started
 
-1. Explore the fictional portfolio, then choose **Start fresh**. Pick your display currency at the top.
-2. Use **+** to record an asset, investment or debt. Enter positive balances for debts. For investments, use a Yahoo Finance symbol and your total units. Average unit cost is optional and must use the instrument's trading currency.
+1. Explore the fictional portfolio, then choose **Start fresh**. Tap the profile icon and choose **Display currency**. Search by name or code.
+2. Tap **+** and choose an account type. Enter positive balances for debts. For investments, search by company or ticker, select the correct exchange and enter total units. The app verifies the listing online and fills in its price and currency. Average cost is optional under **More options**.
 3. Tap a holding to update its balance, star it or review history. Each day stores one closing balance per item. Saving again on the same date replaces that balance.
-4. Open **Markets** to watch a symbol or set a one-time threshold. Check the timestamp on the quote detail screen.
-5. Under **Settings**, set a passphrase and save a backup somewhere safe before changing phones or clearing app data.
+4. Open **Explore → Markets & alerts** and tap a symbol. Switch between line and candlestick charts, select a range from one day to five years, or drag to inspect a price. MA shows 5-, 10- and 20-bar moving averages. Vol shows trading volume when available.
+5. Under **Profile**, set a passphrase and save a backup somewhere safe before changing phones or clearing app data.
+
+## Transfer a portfolio
+
+Tap **Profile → Import from Sumio or CSV** and select **Sumio JSON** for a version 1 export. Review each native balance, the record count and any warnings. Replace samples, merge new IDs into an existing ledger, or explicitly replace the ledger. Keep the original file and export a backup before replacing personal data.
+
+The importer reads local dates using the phone's time zone. It keeps archived accounts separate and carries over item and category favorites. Supported US listings use automatic prices. Unrecognized exchange symbols remain unlinked. Where Sumio supplies units without historical prices, earlier values use the exported price until historical quotes are available. Display totals can differ with market prices and FX. Sumio account settings, watchlists and custom indicators are excluded.
+
+Use **Peng Ledger CSV** for a history export from this app. Use **Restore backup** for a full Peng Ledger JSON backup, including encrypted files.
 
 ## Data and limitations
 
+- Selected company and cryptocurrency marks come from [Simple Icons](https://simpleicons.org/) and are bundled locally. Other listings use ticker initials. Trademarks belong to their respective owners.
+
 - No account, analytics or finance server. The Android WebView stores the ledger on the phone. Uninstalling or clearing storage deletes it. No automatic cloud sync. JSON backups include cached quotes. Optional passphrase protection uses PBKDF2 and AES-GCM. There is no passphrase recovery. CSV exports are plaintext. Shared files can remain in the app cache.
-- The device contacts GitHub for updates. Automatic market requests send symbols to Yahoo Finance, never balances or quantities. This unofficial endpoint can be delayed, blocked or unavailable. Manual prices and cached quotes work offline. Futures tickers such as GC=F represent futures quotes, not physical bullion valuations.
+- The device contacts GitHub for updates. Yahoo Finance receives search terms and symbols. Balances and quantities stay local. This unofficial endpoint can be delayed, blocked or unavailable. Saved balances and cached quotes work offline. Metal futures track contracts rather than physical bullion.
 - Quotes refresh at launch and every 15 minutes while open. Alerts are evaluated at refresh time. No background trading or always-on alert service. The sample ledger uses simulated balances.
 - [ExchangeRate-API](https://www.exchangerate-api.com) provides daily rates. Conversion uses the last available rates for all dates. Historical charts combine saved balances with available daily prices. Changes include deposits and withdrawals. Gains use supplied average costs and exclude realized trades, fees, tax and dividends. Projections are hypothetical.
 - This is an independent app. The feature survey used [Sumio on Google Play](https://play.google.com/store/apps/details?id=com.fiduciaryapps.sumio) and [Sumio's website](https://www.sumio.app/). No third-party portfolio AI or cloud account is integrated.
