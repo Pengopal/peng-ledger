@@ -29,12 +29,29 @@ public class LedgerTest {
     @Test public void navigatePortfolioAndSettings() throws Exception {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             expectText(scenario, "Net worth");
-            evaluate(scenario, "document.querySelectorAll('nav button')[1].click()");
-            expectText(scenario, "Financial snapshot");
-            evaluate(scenario, "document.querySelectorAll('nav button')[4].click()");
-            expectText(scenario, "Privacy & data");
+            evaluate(scenario, "document.querySelector('nav .plus').click()");
+            expectText(scenario, "Checking account");
+            evaluate(scenario, "document.querySelector('article section button').click()");
+            expectText(scenario, "Valid from");
+            evaluate(scenario, "document.querySelector('article .choice').click()");
+            expectText(scenario, "Pakistani Rupee");
+            evaluate(scenario, "document.querySelector('dialog').close(); document.querySelector('.top button:last-child').click()");
+            evaluate(scenario, "document.querySelector('nav button:last-child').click()");
+            expectText(scenario, "All accounts");
+            evaluate(scenario, "document.querySelector('header .avatar').click()");
+            expectText(scenario, "Import from Sumio");
+            evaluate(scenario, "document.querySelector('main > h2 + section button').click()");
+            expectText(scenario, "Sumio JSON");
+            evaluate(scenario, "(()=>{const input=document.querySelector('article input[type=file]');" +
+                "const data={sumio:{exportVersion:1},app:{currency:'EUR'},data:{items:[" +
+                "{id:8,description:'Demo wallet',categoryId:'cash',money:{45:'EUR'},impact:'positive',quantity:45,created:'2025-05-02'}]}};" +
+                "const transfer=new DataTransfer();transfer.items.add(new File([JSON.stringify(data)],'sample.json'));" +
+                "input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}))})()");
+            expectText(scenario, "Review Sumio import");
+            expectText(scenario, "Demo wallet");
+            evaluate(scenario, "document.querySelector('.top button:last-child').click()");
             evaluate(scenario, "document.querySelectorAll('nav button')[0].click()");
-            expectText(scenario, "Highlights");
+            expectText(scenario, "Favorites");
         }
     }
 }

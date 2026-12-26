@@ -15,17 +15,43 @@ async function get(url) {
   if (r.status !== 200) throw Error();
   return r.data;
 }
+export async function searchListings(query) {
+  const data = await get(
+    "https://query1.finance.yahoo.com/v1/finance/search?q=" +
+      encodeURIComponent(query) +
+      "&quotesCount=30&newsCount=0&listsCount=0",
+  );
+  return data.quotes
+    .filter(
+      (x) =>
+        x.isYahooFinance !== false &&
+        /^[A-Z0-9.^=-]{1,24}$/.test(x.symbol) &&
+        x.exchange &&
+        ["EQUITY", "ETF", "MUTUALFUND", "CRYPTOCURRENCY", "FUTURE"].includes(
+          x.quoteType,
+        ),
+    )
+    .map((x) => ({
+      sym: x.symbol,
+      name: x.longname || x.shortname || x.symbol,
+      exchange: x.exchDisp || x.exchange,
+      code: x.exchange,
+      type: x.quoteType,
+    }));
+}
 export async function quote(s) {
   if (!/^[A-Z0-9.^=-]{1,24}$/.test(s))
     throw Error("Enter a ticker like AAPL or BTC-USD");
   try {
-    return parseQuote(
+    const result = parseQuote(
       await get(
         "https://query1.finance.yahoo.com/v8/finance/chart/" +
           encodeURIComponent(s) +
           "?range=1y&interval=1d",
       ),
     );
+    if (result.sym !== s) throw Error();
+    return result;
   } catch {
     throw Error(
       "Price unavailable for " + s + ". Check the symbol or connection.",
