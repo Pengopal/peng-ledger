@@ -47,7 +47,47 @@ const patch = (d, id, change) => ({
   ...d,
   items: d.items.map((i) => (i.id === id ? { ...i, ...change(i) } : i)),
 });
-export const sinceMark = (item) => Math.max(0, item.sms.mark - DAY);
+// Raise this when sms.js learns to read more alerts. Every linked chat is then
+// read once more from its start, because older versions passed those messages.
+const READER = 2;
+export const sinceMark = (item) =>
+  item.sms.reader === READER
+    ? Math.max(0, item.sms.mark - DAY)
+    : item.sms.since;
+export const caughtUp = (d, id) =>
+  d.items.find((i) => i.id === id).sms.reader === READER
+    ? d
+    : patch(d, id, (i) => ({ sms: { ...i.sms, reader: READER } }));
+/**
+ * Adds transactions found late. The owner may already have covered one by
+ * entering the real balance, so it comes out of that unlisted difference.
+ */
+function addTx(d, item, fresh) {
+  let tx = d.tx || [];
+  for (const t of fresh) {
+    const gap = tx
+      .filter(
+        (g) =>
+          g.item === item.id &&
+          g.id.startsWith("gap-") &&
+          !g.off &&
+          t.at > item.sms.known.at &&
+          g.at >= t.at,
+      )
+      .sort((a, b) => a.at - b.at)[0];
+    if (!gap) continue;
+    const left = round(gap.dir * gap.value - t.dir * t.value),
+      value = Math.abs(left);
+    tx = tx.flatMap((g) =>
+      g !== gap
+        ? [g]
+        : left
+          ? [{ ...g, dir: Math.sign(left), amount: value, value }]
+          : [],
+    );
+  }
+  return [...tx, ...fresh];
+}
 
 /** Daily closing balances from the known balance. Days before it stay as they are. */
 function closings(d, item) {
@@ -176,7 +216,7 @@ export function ingest(d, id, messages, rates) {
     left.every((w) => asked.get(w.id) === w.why)
   )
     return { d, added: 0 };
-  const next = patch({ ...d, tx: [...(d.tx || []), ...fresh] }, id, (i) => ({
+  const next = patch({ ...d, tx: addTx(d, item, fresh) }, id, (i) => ({
     sms: { ...i.sms, mark, waiting: left },
   }));
   return { d: rebuild(next, id), added: fresh.length };
@@ -221,10 +261,9 @@ export function decide(d, id, m, answer, amount, cur, rates, remember) {
         : dir > 0
           ? "Transfer in"
           : "Transfer out";
-  next.tx = [
-    ...(d.tx || []),
+  next.tx = addTx(d, item, [
     toTx(item, m, { ...r, dir, type, amount, cur }, rates),
-  ];
+  ]);
   return rebuild(next, id);
 }
 

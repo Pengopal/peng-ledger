@@ -877,3 +877,20 @@ article .actions {
 .tx {
   margin-bottom: 5px;
 }
+/* Green for money in, red for money out. */
+.flow.in {
+  background: #16291c;
+}
+.flow.out {
+  background: #301a21;
+}
+.entry.flow {
+  border: 0;
+  border-radius: 14px;
+  padding-inline: 13px;
+  margin-bottom: 6px;
+}
+.flow .message,
+.flow input[type="number"] {
+  background: #0000003d;
+}

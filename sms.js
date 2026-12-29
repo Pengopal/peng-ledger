@@ -1,9 +1,12 @@
 // Reads one bank alert. Anything not clearly a completed payment is ignored or sent to review.
 const alias = { RS: "PKR", SR: "SAR" };
 const money =
-  /\b([A-Z]{2,3})\b\.?[ \t:]*(\d[\d,]*(?:\.\d+)?)|(?<![\d.,*])(\d[\d,]*(?:\.\d+)?)[ \t]*([A-Z]{2,3})\b/gi;
+  /\b(?!(?:of|for|by|is|was)\b)([A-Z]{2,3})\b\.?[ \t:]*(\d[\d,]*(?:\.\d+)?)|(?<![\d.,*])(\d[\d,]*(?:\.\d+)?)[ \t]*([A-Z]{2,3})\b/gi;
+// Used when another short word sits before the number, as in "Fee 5 SAR".
+const amountFirst =
+  /(?<![\d.,*])()()(\d[\d,]*(?:\.\d+)?)[ \t]*([A-Z]{2,3})\b/gi;
 const incoming =
-  /\b(received|incoming|credited|refund(?:ed)?|revers(?:ed|al)|deposited|(?:cash|atm) deposit|deposit atm)\b/i;
+  /\b(received|incoming|credited|refund(?:ed)?|revers(?:ed|al)|deposited|(?:cash|atm|payroll|salary) deposit|deposit atm)\b/i;
 const outgoing =
   /\b(charged|withdrawn|withdrawal|paid|sent|purchase|debited|debit transfer|outgoing)\b/i;
 const otpWord =
@@ -15,9 +18,9 @@ const notPayment =
 const uncertain =
   /\b(will be|is due|due date|request(?:ed)?|offer|discount|cashback|win|limit)\b/i;
 
-function amounts(text, codes) {
+function amounts(text, codes, rule = money) {
   const found = [];
-  for (const m of text.matchAll(money)) {
+  for (const m of text.matchAll(rule)) {
     const raw = (m[1] || m[4]).toUpperCase(),
       cur = alias[raw] || raw,
       amount = Number((m[2] || m[3]).replaceAll(",", ""));
@@ -28,7 +31,9 @@ function amounts(text, codes) {
     if (!found.some((x) => x.cur === cur && x.amount === amount))
       found.push({ cur, amount });
   }
-  return found;
+  return found.length || rule === amountFirst
+    ? found
+    : amounts(text, codes, amountFirst);
 }
 const pick = (text, ...rules) => {
   for (const rule of rules) {
@@ -61,6 +66,8 @@ export function parseSms(body, codes) {
     reason,
     own,
     single,
+    // A hint for display only.
+    likely: add === cut ? 0 : add ? 1 : -1,
     ...found[0],
   });
   if (otpWord.test(text))
