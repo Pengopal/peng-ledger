@@ -1,0 +1,854 @@
+import React, { useEffect, useState } from "react";
+import {
+  ArrowLeftRight,
+  Check,
+  ChevronRight,
+  CircleAlert,
+  Inbox,
+  MessageSquareText,
+  ReceiptText,
+  RefreshCw,
+  Scale,
+  Undo2,
+  X,
+} from "lucide-react";
+import { Sms } from "./services";
+import { parseSms } from "./sms.js";
+import {
+  dayOf,
+  decide,
+  drop,
+  extend,
+  fingerprint,
+  forget,
+  ingest,
+  link,
+  linked,
+  pairs,
+  preview,
+  reconcile,
+  setOwn,
+  txOf,
+  undoReconcile,
+} from "./bank.js";
+const DAY = 86400000;
+const when = (at) =>
+  new Date(at).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+
+export const canLink = (x) => !x.sym && !x.investment && !x.debt;
+
+/** Entry points on an account's page. */
+export function BankSection({ x, ctx }) {
+  const { open, change, toast } = ctx;
+  if (!canLink(x)) return null;
+  if (!x.sms)
+    return (
+      <section>
+        <button
+          className="entry"
+          onClick={() => open({ kind: "smslink", id: x.id, step: 1 })}
+        >
+          <MessageSquareText />
+          <div className="grow">
+            Auto-update from SMS
+            <small>Use your bank's text alerts</small>
+          </div>
+          <ChevronRight />
+        </button>
+      </section>
+    );
+  const waiting = x.sms.waiting.length;
+  return (
+    <>
+      {x.sms.low && (
+        <section className="notice">
+          <strong>This balance needs reconciling</strong>
+          <p>
+            Your alerts take it below zero, so one is probably missing. The last
+            valid balance is shown.
+          </p>
+        </section>
+      )}
+      <section>
+        {waiting > 0 && (
+          <button
+            className="entry"
+            onClick={() => open({ kind: "smsreview", id: x.id })}
+          >
+            <Inbox />
+            <div className="grow">Review messages</div>
+            <span className="badge">{waiting}</span>
+            <ChevronRight />
+          </button>
+        )}
+        <button
+          className="entry"
+          onClick={() => open({ kind: "smstx", id: x.id })}
+        >
+          <ReceiptText />
+          Transactions
+          <ChevronRight />
+        </button>
+        <button
+          className="entry"
+          onClick={() => open({ kind: "reconcile", id: x.id, step: 1 })}
+        >
+          <Scale />
+          Reconcile balance
+          <ChevronRight />
+        </button>
+        {x.sms.undo && (
+          <button
+            className="entry"
+            onClick={() => {
+              if (!confirm("Restore the balances from before you reconciled?"))
+                return;
+              change((d) => undoReconcile(d, x.id));
+              toast("Previous balances restored");
+            }}
+          >
+            <Undo2 />
+            Undo last reconcile
+          </button>
+        )}
+        <button
+          className="entry"
+          onClick={() => open({ kind: "smslink", id: x.id, step: 0 })}
+        >
+          <MessageSquareText />
+          <div className="grow">
+            SMS updates
+            <small>{x.sms.from.join(", ")}</small>
+          </div>
+          <ChevronRight />
+        </button>
+      </section>
+    </>
+  );
+}
+
+export function SmsHelp({ retry }) {
+  return (
+    <section>
+      <strong>SMS access is off</strong>
+      <p>
+        Open app settings, then Permissions, SMS, Allow. If Android refuses, tap
+        the three dots at the top right and choose Allow restricted settings
+        first.
+      </p>
+      <div className="row">
+        <button onClick={() => Sms.settings()}>Open app settings</button>
+        <button onClick={retry}>Try again</button>
+      </div>
+    </section>
+  );
+}
+
+function Payment({ t, fmt }) {
+  return (
+    <div className="entry">
+      <div className="grow">
+        {t.who || t.type}
+        <small>
+          {t.type} · {when(t.at)}
+        </small>
+      </div>
+      <div className={"right " + (t.dir > 0 ? "pos" : "")}>
+        {t.dir > 0 ? "+" : "−"}
+        {fmt(t.amount, t.cur)}
+      </div>
+    </div>
+  );
+}
+
+export function LinkSms({ x, modal, ctx }) {
+  const { d, rates, go, back, change, toast, fmt, refresh } = ctx,
+    { step } = modal;
+  const [chats, setChats] = useState(null),
+    [denied, setDenied] = useState(false),
+    [search, setSearch] = useState(""),
+    [from, setFrom] = useState(x.sms?.from || []),
+    [found, setFound] = useState([]),
+    [days, setDays] = useState(90),
+    [busy, setBusy] = useState(false);
+  async function load() {
+    setBusy(true);
+    try {
+      const { sms } = await Sms.requestPermissions();
+      setDenied(sms !== "granted");
+      if (sms === "granted") setChats((await Sms.chats()).chats);
+    } catch (e) {
+      toast(e.message || "Could not read message senders");
+    }
+    setBusy(false);
+  }
+  useEffect(() => {
+    if (step && !chats) load();
+  }, [step]);
+  if (!step)
+    return (
+      <>
+        <h2>SMS updates</h2>
+        <section>
+          <div className="entry">
+            Linked chats<b>{x.sms.from.join(", ")}</b>
+          </div>
+          {x.sms.ends.length > 0 && (
+            <div className="entry">
+              Account and card endings<b>{x.sms.ends.join(", ")}</b>
+            </div>
+          )}
+          <div className="entry">
+            Counting from<b>{when(x.sms.known.at)}</b>
+          </div>
+        </section>
+        <button className="entry" onClick={() => go({ ...modal, step: 1 })}>
+          Change chats <ChevronRight />
+        </button>
+        <button
+          className="neg"
+          onClick={() => {
+            if (
+              !confirm(
+                "Stop SMS updates? This removes the saved transactions for this account. Balances stay.",
+              )
+            )
+              return;
+            change((d) => forget(d, x.id));
+            back();
+            toast("SMS updates stopped");
+          }}
+        >
+          Stop SMS updates
+        </button>
+      </>
+    );
+  async function next() {
+    setBusy(true);
+    try {
+      const { messages } = await Sms.read({
+        from,
+        since: Date.now() - 365 * DAY,
+      });
+      setFound(messages);
+      go({ ...modal, step: 2 });
+    } catch (e) {
+      toast(e.message || "Could not read messages");
+    }
+    setBusy(false);
+  }
+  const sharing = linked(d).filter(
+    (i) => i.id !== x.id && i.sms.from.some((f) => from.includes(f)),
+  );
+  if (step === 1)
+    return (
+      <>
+        <h2>Choose your bank's chats</h2>
+        <p>
+          Pick every chat that texts you about {x.name}. Peng Ledger reads only
+          these, and nothing leaves your phone.
+        </p>
+        {denied && <SmsHelp retry={load} />}
+        {!chats && !denied && <p>Looking for chats…</p>}
+        {chats && (
+          <>
+            <input
+              type="search"
+              placeholder="Find a chat"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <section>
+              {chats
+                .filter((c) =>
+                  c.from.toLowerCase().includes(search.toLowerCase()),
+                )
+                // Chosen chats stay easy to find.
+                .sort((a, b) => from.includes(b.from) - from.includes(a.from))
+                .map((c) => (
+                  <label key={c.from} className="entry">
+                    <div className="grow">
+                      {c.from}
+                      <small>{plural(c.count, "message")}</small>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={from.includes(c.from)}
+                      onChange={() =>
+                        setFrom(
+                          from.includes(c.from)
+                            ? from.filter((f) => f !== c.from)
+                            : [...from, c.from],
+                        )
+                      }
+                    />
+                  </label>
+                ))}
+              {!chats.length && <p>No bank chats found on this phone.</p>}
+            </section>
+            <button
+              className="primary"
+              disabled={!from.length || busy}
+              onClick={next}
+            >
+              {from.length
+                ? "Continue with " + plural(from.length, "chat")
+                : "Choose a chat"}
+            </button>
+          </>
+        )}
+      </>
+    );
+  const codes = new Set(Object.keys(rates)),
+    read = found
+      .filter((m) => m.at >= Date.now() - days * DAY)
+      .map((m) => ({ ...m, r: parseSms(m.body, codes) })),
+    payments = read.filter((m) => m.r.kind === "payment"),
+    unclear = read.filter((m) => m.r.kind === "review").length;
+  function save(e) {
+    e.preventDefault();
+    const data = new FormData(e.target),
+      ends = String(data.get("ends") || "").match(/\d{3,4}\b/g) || [];
+    if (sharing.length && !ends.length)
+      return toast("Enter the last digits for this account");
+    if (
+      x.sms &&
+      !confirm(
+        "Read the chosen chats again? Your answers and reconcile history for this account are replaced.",
+      )
+    )
+      return;
+    const since = Date.now() - days * DAY,
+      amount = +data.get("amount");
+    change(
+      (d) =>
+        ingest(
+          link(d, x.id, { from, ends, amount, since }),
+          x.id,
+          found.filter((m) => m.at >= since),
+          rates,
+        ).d,
+    );
+    back();
+    refresh();
+  }
+  return (
+    <form onSubmit={save}>
+      <h2>Check and start</h2>
+      <label>
+        Real balance now · {x.cur}
+        <input
+          required
+          type="number"
+          inputMode="decimal"
+          min="0"
+          step="any"
+          name="amount"
+          placeholder="Check your bank app"
+        />
+      </label>
+      <p>New alerts add to or subtract from this balance.</p>
+      {sharing.length > 0 && (
+        <label>
+          Last digits of this account and its cards
+          <input name="ends" inputMode="text" placeholder="1234, 5678" />
+          <small>
+            {sharing.map((i) => i.name).join(", ")} uses the same chat, so
+            alerts are matched by these digits.
+          </small>
+        </label>
+      )}
+      <label>
+        Save past transactions from
+        <select value={days} onChange={(e) => setDays(+e.target.value)}>
+          <option value={30}>The last 30 days</option>
+          <option value={90}>The last 90 days</option>
+          <option value={365}>The last year</option>
+        </select>
+      </label>
+      <h4>
+        {plural(payments.length, "payment")} found
+        {unclear ? " · " + unclear + " to review" : ""}
+      </h4>
+      <section>
+        {payments.slice(0, 4).map((m) => (
+          <Payment
+            key={m.id}
+            t={{ ...m.r, at: m.at }}
+            fmt={(v, c) => fmt(v, c)}
+          />
+        ))}
+        {!payments.length && <p>No payments in this period.</p>}
+      </section>
+      <button className="primary">Start SMS updates</button>
+    </form>
+  );
+}
+
+export function Review({ x, ctx }) {
+  const { change, fmt, rates, toast, back } = ctx,
+    { waiting } = x.sms;
+  const [bodies, setBodies] = useState(null),
+    [denied, setDenied] = useState(false);
+  async function load() {
+    try {
+      const { messages } = await Sms.read({
+        from: x.sms.from,
+        since: Math.min(...waiting.map((w) => w.at)),
+      });
+      setBodies(new Map(messages.map((m) => [fingerprint(m), m])));
+      setDenied(false);
+    } catch (e) {
+      setDenied(e.code === "DENIED");
+      if (e.code !== "DENIED") toast(e.message || "Could not read messages");
+    }
+  }
+  useEffect(() => {
+    if (waiting.length) load();
+  }, []);
+  const answer = (w, form, choice) => {
+    const m = bodies.get(w.id),
+      amount = +form.amount.value;
+    if (choice !== "ignore" && !(amount > 0)) return toast("Enter the amount");
+    change((d) =>
+      decide(
+        d,
+        x.id,
+        m,
+        choice,
+        amount,
+        form.cur.value,
+        rates,
+        !!form.remember?.checked,
+      ),
+    );
+    if (waiting.length === 1) {
+      back();
+      toast("All messages reviewed");
+    }
+  };
+  return (
+    <>
+      <h2>Review messages</h2>
+      <p>These don't count until you decide.</p>
+      {denied && <SmsHelp retry={load} />}
+      {!waiting.length && <p>Nothing to review.</p>}
+      {bodies &&
+        [...waiting]
+          .sort((a, b) => b.at - a.at)
+          .map((w) => {
+            const m = bodies.get(w.id),
+              shared = w.why === "Which account?";
+            if (!m)
+              return (
+                <section key={w.id}>
+                  <strong>Message no longer on this phone</strong>
+                  <p>
+                    {w.from} · {when(w.at)}
+                  </p>
+                  <button onClick={() => change((d) => drop(d, x.id, w.id))}>
+                    Remove
+                  </button>
+                </section>
+              );
+            const r = parseSms(m.body, new Set(Object.keys(rates)));
+            return (
+              <section key={w.id}>
+                <form onSubmit={(e) => e.preventDefault()}>
+                  <strong>
+                    {shared
+                      ? "Is this for " + x.name + "?"
+                      : w.why === "Sent twice?"
+                        ? "Same text again. A second payment?"
+                        : w.why}
+                  </strong>
+                  <small>
+                    {w.from} · {when(w.at)}
+                  </small>
+                  <p className="message">{m.body}</p>
+                  <input type="hidden" name="cur" value={r.cur || x.cur} />
+                  <label>
+                    Amount · {r.cur || x.cur}
+                    <input
+                      type="number"
+                      name="amount"
+                      min="0"
+                      step="any"
+                      inputMode="decimal"
+                      defaultValue={r.amount}
+                    />
+                  </label>
+                  {!shared && w.why !== "Sent twice?" && (
+                    <label className="entry">
+                      Do the same for similar messages
+                      <input type="checkbox" name="remember" />
+                    </label>
+                  )}
+                  <div className="answers">
+                    {[
+                      ["in", "Money in"],
+                      ["out", "Money out"],
+                      ["ignore", shared ? "Not this one" : "Ignore"],
+                    ].map(([k, label]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={(e) => answer(w, e.currentTarget.form, k)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </form>
+              </section>
+            );
+          })}
+    </>
+  );
+}
+
+export function Transactions({ x, ctx }) {
+  const { d, change, fmt } = ctx,
+    [shown, setShown] = useState(60),
+    [picked, setPicked] = useState(null);
+  const list = txOf(d, x.id).sort((a, b) => b.at - a.at),
+    suggested = pairs(d).filter((p) => p.some((t) => t.item === x.id)),
+    name = (t) => d.items.find((i) => i.id === t.item)?.name;
+  let day;
+  return (
+    <>
+      <h2>Transactions</h2>
+      {suggested.map(([out, into]) => (
+        <section key={out.id} className="notice">
+          <strong>Moved between your accounts?</strong>
+          <p>
+            {fmt(into.amount, into.cur)} from {name(out)} to {name(into)} on{" "}
+            {when(out.at)}
+          </p>
+          <div className="row">
+            <button
+              onClick={() => change((d) => setOwn(d, [out.id, into.id], false))}
+            >
+              No
+            </button>
+            <button
+              onClick={() => change((d) => setOwn(d, [out.id, into.id], true))}
+            >
+              <Check /> Yes, my own transfer
+            </button>
+          </div>
+        </section>
+      ))}
+      {!list.length && <p>No transactions yet.</p>}
+      {list.slice(0, shown).map((t) => {
+        const heading = dayOf(t.at) !== day && (day = dayOf(t.at));
+        return (
+          <React.Fragment key={t.id}>
+            {heading && (
+              <h4>
+                {new Date(t.at).toLocaleDateString("en-GB", {
+                  weekday: "short",
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                })}
+              </h4>
+            )}
+            <section className="tx">
+              <button
+                className="entry"
+                aria-expanded={picked === t.id}
+                onClick={() => setPicked(picked === t.id ? null : t.id)}
+              >
+                <div className="grow">
+                  {t.who || t.type}
+                  <small>
+                    {t.who ? t.type + " · " : ""}
+                    {when(t.at).slice(-5)}
+                    {t.own ? " · Own transfer" : ""}
+                    {t.off ? " · Left out" : ""}
+                    {t.est ? " · Estimated " + fmt(t.value, x.cur) : ""}
+                  </small>
+                </div>
+                <div className={"right " + (t.dir > 0 ? "pos" : "")}>
+                  {t.dir > 0 ? "+" : "−"}
+                  {fmt(t.amount, t.cur)}
+                </div>
+              </button>
+              {picked === t.id && (
+                <>
+                  <p>
+                    {when(t.at)}
+                    {t.end ? " · Ending " + t.end : ""}
+                    {t.ref ? " · ID " + t.ref : ""}
+                  </p>
+                  <label className="entry">
+                    <ArrowLeftRight />
+                    Between my own accounts
+                    <input
+                      type="checkbox"
+                      checked={!!t.own}
+                      onChange={() => change((d) => setOwn(d, [t.id], !t.own))}
+                    />
+                  </label>
+                </>
+              )}
+            </section>
+          </React.Fragment>
+        );
+      })}
+      {list.length > shown && (
+        <button onClick={() => setShown(shown + 60)}>Show more</button>
+      )}
+    </>
+  );
+}
+
+export function Reconcile({ x, modal, ctx }) {
+  const { d, rates, go, open, back, change, fmt, toast } = ctx,
+    { step, at, amount, off } = modal;
+  const [busy, setBusy] = useState(false),
+    [denied, setDenied] = useState(false),
+    [real, setReal] = useState(null);
+  async function check(e) {
+    e.preventDefault();
+    const data = new FormData(e.target),
+      time = data.get("time"),
+      moment = time
+        ? new Date(data.get("day") + "T" + time).getTime()
+        : new Date(data.get("day") + "T23:59:59.999").getTime();
+    if (!(moment < Date.now()))
+      return toast("Choose a moment in the past. For today, add a time.");
+    setBusy(true);
+    try {
+      const { messages } = await Sms.read({
+        from: x.sms.from,
+        since: moment,
+      });
+      // Older alerts only add to the saved list here. Balances wait for Yes.
+      change((d) => extend(ingest(d, x.id, messages, rates).d, x.id, moment));
+      go({
+        ...modal,
+        step: 2,
+        at: moment,
+        amount: +data.get("amount"),
+        day: data.get("day"),
+        time,
+        off: null,
+      });
+    } catch (e) {
+      setDenied(e.code === "DENIED");
+      if (e.code !== "DENIED") toast(e.message || "Could not read messages");
+    }
+    setBusy(false);
+  }
+  if (step === 1)
+    return (
+      <form onSubmit={check}>
+        <h2>Reconcile balance</h2>
+        <p>
+          Enter a balance you know was right. Every alert since then is added up
+          to work out today's balance.
+        </p>
+        {denied && <SmsHelp retry={() => setDenied(false)} />}
+        <label>
+          Date
+          <input
+            type="date"
+            name="day"
+            required
+            max={dayOf(Date.now())}
+            defaultValue={modal.day}
+          />
+        </label>
+        <label>
+          Time · optional
+          <input type="time" name="time" defaultValue={modal.time} />
+          <small>Leave empty to use the end of that day.</small>
+        </label>
+        <label>
+          Balance then · {x.cur}
+          <input
+            required
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="any"
+            name="amount"
+            placeholder="0"
+            defaultValue={modal.amount}
+          />
+        </label>
+        <button className="primary" disabled={busy}>
+          {busy ? "Reading messages…" : "Continue"}
+        </button>
+      </form>
+    );
+  const left =
+      off ||
+      new Set(
+        txOf(d, x.id)
+          .filter((t) => t.off)
+          .map((t) => t.id),
+      ),
+    p = preview(d, x.id, at, amount, left),
+    waiting = x.sms.waiting.filter((w) => w.at > at).length,
+    gap = real === null || real === "" ? 0 : +real - p.balance,
+    blocked = waiting > 0 || p.low || (real !== null && real === "");
+  const confirmIt = () => {
+    change((d) =>
+      reconcile(d, x.id, at, amount, left, real === null ? undefined : +real),
+    );
+    back();
+    toast("Balances updated");
+  };
+  return (
+    <>
+      <h2>Does this look right?</h2>
+      <section>
+        <div className="entry">
+          <div className="grow">
+            Balance then<small>{when(at)}</small>
+          </div>
+          {fmt(amount, x.cur)}
+        </div>
+        <div className="entry">
+          Money in<b className="pos">+{fmt(p.in, x.cur)}</b>
+        </div>
+        <div className="entry">
+          Money out<b>−{fmt(p.out, x.cur)}</b>
+        </div>
+        <div className="entry">
+          <div className="grow">Balance now</div>
+          <h3>{fmt(p.balance, x.cur)}</h3>
+        </div>
+      </section>
+      {waiting > 0 && (
+        <section className="notice">
+          <strong>{plural(waiting, "message")} to review first</strong>
+          <p>They could change this result.</p>
+          <button onClick={() => open({ kind: "smsreview", id: x.id })}>
+            Review messages <ChevronRight />
+          </button>
+        </section>
+      )}
+      {p.low && (
+        <section className="notice">
+          <strong>This goes below zero</strong>
+          <p>
+            Check the date and starting balance, or leave out a transaction that
+            isn't yours.
+          </p>
+        </section>
+      )}
+      <details>
+        <summary>{plural(p.list.length, "transaction")}</summary>
+        {p.list.map((t) => (
+          <label key={t.id} className="entry">
+            <div className="grow">
+              {t.who || t.type}
+              <small>
+                {t.dir > 0 ? "+" : "−"}
+                {fmt(t.value, x.cur)} · {when(t.at)}
+              </small>
+            </div>
+            <input
+              type="checkbox"
+              checked={!left.has(t.id)}
+              onChange={() => {
+                const next = new Set(left);
+                next.delete(t.id) || next.add(t.id);
+                go({ ...modal, off: next });
+              }}
+            />
+          </label>
+        ))}
+      </details>
+      <p>
+        Alerts deleted from this phone can't be found. Balances before{" "}
+        {when(at)} won't change.
+      </p>
+      {real !== null && (
+        <label>
+          Real balance now · {x.cur}
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="any"
+            autoFocus
+            value={real}
+            onChange={(e) => setReal(e.target.value)}
+          />
+          {Math.abs(gap) >= 0.005 && (
+            <small>
+              {fmt(Math.abs(gap), x.cur)} {gap > 0 ? "more" : "less"} than your
+              alerts. It will be saved as an unlisted difference.
+            </small>
+          )}
+        </label>
+      )}
+      <div className="actions">
+        <button className="primary" disabled={blocked} onClick={confirmIt}>
+          {real === null ? "Yes, update balances" : "Update to real balance"}
+        </button>
+        <div className="row">
+          <button onClick={() => go({ ...modal, step: 1 })}>Change date</button>
+          {real === null ? (
+            <button onClick={() => setReal("")}>Enter real balance</button>
+          ) : (
+            <button onClick={() => setReal(null)}>Use calculated</button>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+const icons = {
+  run: <RefreshCw className="spin" />,
+  ok: <Check className="pos" />,
+  bad: <CircleAlert className="neg" />,
+};
+/** Progress while messages and prices refresh. */
+export function Refreshing({ sync, close, fix }) {
+  const rows = [
+      ["Bank messages", sync.sms],
+      ["Prices and rates", sync.prices],
+    ].filter(([, s]) => s),
+    running = rows.some(([, s]) => s.state === "run");
+  return (
+    <div className="sync" role="status">
+      <div className="row">
+        <strong>
+          {running
+            ? "Refreshing your balances"
+            : rows.some(([, s]) => s.state === "bad")
+              ? "Refresh incomplete"
+              : "Balances are up to date"}
+        </strong>
+        {!running && (
+          <button aria-label="Close" onClick={close}>
+            <X />
+          </button>
+        )}
+      </div>
+      {rows.map(([label, s]) => (
+        <div className="sync-row" key={label}>
+          {icons[s.state]}
+          <span>{label}</span>
+          <small>{s.text}</small>
+        </div>
+      ))}
+      {sync.sms?.denied && <button onClick={fix}>Allow SMS access</button>}
+      <div className={"bar" + (running ? " on" : "")} />
+    </div>
+  );
+}

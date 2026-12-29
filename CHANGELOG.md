@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- Keep bank balances current from SMS alerts. Link one or more chats to an account; codes and promotions are ignored, and unclear messages wait for your review.
+- Reconcile from a balance you know was right, check the result, then replace the daily balances since that day. The last reconcile can be undone.
+- Save each bank transaction on the device, and mark transfers between your own accounts.
+- Refresh messages and prices together on opening or from the header, with visible progress.
+- New pages open at the top, and the main button stays in reach on long pages.
+
 ## 1.1.1
 
 - Recognize common holdings by logo. Compare six time ranges using line and candlestick charts with volume, crosshairs and optional moving averages.

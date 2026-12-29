@@ -114,6 +114,45 @@ export function parseQuote(data) {
     change: 100 * (p / prev - 1),
   };
 }
+const time = (n) => Number.isFinite(n) && n >= 0;
+const texts = (a) => Array.isArray(a) && a.every((v) => typeof v === "string");
+const bankData = (d, rates) =>
+  (d.tx === undefined ||
+    (Array.isArray(d.tx) &&
+      d.tx.every(
+        (t) =>
+          t &&
+          texts([t.id, t.item, t.type, t.who, t.end, t.ref]) &&
+          time(t.at) &&
+          (t.dir === 1 || t.dir === -1) &&
+          time(t.amount) &&
+          time(t.value) &&
+          Object.hasOwn(rates, t.cur),
+      ))) &&
+  (d.smsRules === undefined ||
+    (d.smsRules &&
+      Object.values(d.smsRules).every((r) => /^(in|out|ignore)$/.test(r)))) &&
+  d.items.every(
+    ({ sms: s }) =>
+      s === undefined ||
+      (s &&
+        texts(s.from) &&
+        texts(s.ends) &&
+        texts(s.skipped) &&
+        time(s.known?.at) &&
+        time(s.known.amount) &&
+        time(s.since) &&
+        time(s.mark) &&
+        Array.isArray(s.waiting) &&
+        s.waiting.every(
+          (w) => w && texts([w.id, w.from, w.why]) && time(w.at),
+        ) &&
+        (s.undo === undefined ||
+          (time(s.undo?.known?.at) &&
+            time(s.undo.known.amount) &&
+            Array.isArray(s.undo.log) &&
+            texts(s.undo.flip)))),
+  );
 export function valid(d, rates) {
   const symbol = (s) => typeof s === "string" && /^[A-Z0-9.^=-]{1,24}$/.test(s);
   const num = (n) => Number.isFinite(n) && n >= 0;
@@ -147,6 +186,7 @@ export function valid(d, rates) {
             num(a.cost) &&
             num(a.p),
         ),
-    )
+    ) &&
+    bankData(d, rates)
   );
 }

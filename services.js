@@ -1,9 +1,10 @@
-﻿import { CapacitorHttp } from "@capacitor/core";
+import { CapacitorHttp, registerPlugin } from "@capacitor/core";
 import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { parseQuote } from "./ledger";
 import { readSeries, windows } from "./series.js";
+export const Sms = registerPlugin("Sms");
 export async function getSeries(sym, currency, period) {
   if (!/^[A-Z0-9.^=-]{1,24}$/.test(sym)) throw Error("Invalid listing");
   const [range, interval] = windows[period];

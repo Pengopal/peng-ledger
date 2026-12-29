@@ -356,6 +356,7 @@ export function Editor({ x, modal, cats, units, base, done, toast }) {
       get = (k) => String(data.get(k) || "").trim(),
       day = get("day");
     if (
+      !x?.sms &&
       x?.log.some((l) => l.day === day) &&
       record?.day !== day &&
       !confirm("Replace the existing record for " + day + "?")
@@ -449,15 +450,25 @@ export function Editor({ x, modal, cats, units, base, done, toast }) {
         disabled={!!x || investment}
         onChange={C}
       />
-      <label>
-        Valid from
-        <input
-          type="date"
-          name="day"
-          required
-          defaultValue={record?.day || date()}
-        />
-      </label>
+      {x?.sms ? (
+        <>
+          <input type="hidden" name="day" value={date()} />
+          <p>
+            New SMS alerts count from this balance. To correct an earlier date,
+            use Reconcile balance.
+          </p>
+        </>
+      ) : (
+        <label>
+          Valid from
+          <input
+            type="date"
+            name="day"
+            required
+            defaultValue={record?.day || date()}
+          />
+        </label>
+      )}
       <details>
         <summary>More options</summary>
         {(investment || x) && (
