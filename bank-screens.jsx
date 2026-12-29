@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
   Check,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Sms } from "./services";
 import { parseSms } from "./sms.js";
+import { position } from "./ledger.js";
 import {
   dayOf,
   decide,
@@ -39,6 +40,13 @@ const when = (at) =>
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+  });
+const startOf = (day) => new Date(day + "T00:00").getTime();
+const dayLabel = (at) =>
+  new Date(at).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
   });
 const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
 
@@ -176,7 +184,9 @@ export function LinkSms({ x, modal, ctx }) {
     [search, setSearch] = useState(""),
     [from, setFrom] = useState(x.sms?.from || []),
     [found, setFound] = useState([]),
-    [days, setDays] = useState(90),
+    [range, setRange] = useState("90"),
+    [day, setDay] = useState(dayOf(Date.now() - 365 * DAY)),
+    [atStart, setAtStart] = useState(false),
     [busy, setBusy] = useState(false);
   async function load() {
     setBusy(true);
@@ -192,6 +202,48 @@ export function LinkSms({ x, modal, ctx }) {
   useEffect(() => {
     if (step && !chats) load();
   }, [step]);
+  const since = useMemo(
+      () =>
+        startOf(
+          range === "date"
+            ? day
+            : dayOf(
+                range === "all"
+                  ? found.reduce(
+                      (first, m) => Math.min(first, m.at),
+                      Date.now(),
+                    )
+                  : Date.now() - range * DAY,
+              ),
+        ),
+      [range, day, found],
+    ),
+    read = useMemo(() => {
+      const codes = new Set(Object.keys(rates));
+      return found
+        .filter((m) => m.at >= since)
+        .map((m) => ({ ...m, r: parseSms(m.body, codes) }));
+    }, [found, since, rates]);
+  async function older(e) {
+    e.preventDefault();
+    const at = startOf(new FormData(e.target).get("day"));
+    setBusy(true);
+    try {
+      const { messages } = await Sms.read({ from: x.sms.from, since: at }),
+        { added } = ingest(d, x.id, messages, rates);
+      change((d) => extend(ingest(d, x.id, messages, rates).d, x.id, at));
+      setDenied(false);
+      toast(
+        added
+          ? plural(added, "transaction") + " added"
+          : "No older transactions found",
+      );
+    } catch (e) {
+      setDenied(e.code === "DENIED");
+      if (e.code !== "DENIED") toast(e.message || "Could not read messages");
+    }
+    setBusy(false);
+  }
   if (!step)
     return (
       <>
@@ -208,7 +260,28 @@ export function LinkSms({ x, modal, ctx }) {
           <div className="entry">
             Counting from<b>{when(x.sms.known.at)}</b>
           </div>
+          <div className="entry">
+            Transactions saved from<b>{dayLabel(x.sms.since + 1)}</b>
+          </div>
         </section>
+        {denied && <SmsHelp retry={() => setDenied(false)} />}
+        <form onSubmit={older}>
+          <label>
+            Add older transactions from
+            <input
+              type="date"
+              name="day"
+              required
+              max={dayOf(x.sms.since + 1)}
+              defaultValue={dayOf(x.sms.since + 1)}
+              key={x.sms.since}
+            />
+            <small>Your balance and answers stay as they are.</small>
+          </label>
+          <button disabled={busy}>
+            {busy ? "Reading messages…" : "Add transactions"}
+          </button>
+        </form>
         <button className="entry" onClick={() => go({ ...modal, step: 1 })}>
           Change chats <ChevronRight />
         </button>
@@ -235,7 +308,7 @@ export function LinkSms({ x, modal, ctx }) {
     try {
       const { messages } = await Sms.read({
         from,
-        since: Date.now() - 365 * DAY,
+        since: 0,
       });
       setFound(messages);
       go({ ...modal, step: 2 });
@@ -306,11 +379,7 @@ export function LinkSms({ x, modal, ctx }) {
         )}
       </>
     );
-  const codes = new Set(Object.keys(rates)),
-    read = found
-      .filter((m) => m.at >= Date.now() - days * DAY)
-      .map((m) => ({ ...m, r: parseSms(m.body, codes) })),
-    payments = read.filter((m) => m.r.kind === "payment"),
+  const payments = read.filter((m) => m.r.kind === "payment"),
     unclear = read.filter((m) => m.r.kind === "review").length;
   function save(e) {
     e.preventDefault();
@@ -325,36 +394,36 @@ export function LinkSms({ x, modal, ctx }) {
       )
     )
       return;
-    const since = Date.now() - days * DAY,
-      amount = +data.get("amount");
+    const amount = +data.get("amount");
+    // A starting balance is previewed first, so keep the current one until then.
+    const { q, p } = position(x, dayOf(Date.now()), {}),
+      now = atStart ? q * p : amount;
     change(
       (d) =>
         ingest(
-          link(d, x.id, { from, ends, amount, since }),
+          link(d, x.id, { from, ends, amount: now, since }),
           x.id,
           found.filter((m) => m.at >= since),
           rates,
         ).d,
     );
+    if (atStart)
+      return go({
+        kind: "reconcile",
+        id: x.id,
+        step: 2,
+        at: since - 1,
+        day: dayOf(since - 1),
+        amount,
+        off: null,
+        previous: modal.previous,
+      });
     back();
     refresh();
   }
   return (
     <form onSubmit={save}>
       <h2>Check and start</h2>
-      <label>
-        Real balance now · {x.cur}
-        <input
-          required
-          type="number"
-          inputMode="decimal"
-          min="0"
-          step="any"
-          name="amount"
-          placeholder="Check your bank app"
-        />
-      </label>
-      <p>New alerts add to or subtract from this balance.</p>
       {sharing.length > 0 && (
         <label>
           Last digits of this account and its cards
@@ -367,12 +436,63 @@ export function LinkSms({ x, modal, ctx }) {
       )}
       <label>
         Save past transactions from
-        <select value={days} onChange={(e) => setDays(+e.target.value)}>
+        <select value={range} onChange={(e) => setRange(e.target.value)}>
           <option value={30}>The last 30 days</option>
           <option value={90}>The last 90 days</option>
           <option value={365}>The last year</option>
+          <option value="all">All messages on this phone</option>
+          <option value="date">Choose a date…</option>
         </select>
       </label>
+      {range === "date" && (
+        <label>
+          Start date
+          <input
+            type="date"
+            required
+            max={dayOf(Date.now())}
+            value={day}
+            onChange={(e) => setDay(e.target.value)}
+          />
+        </label>
+      )}
+      <label htmlFor="known">
+        {atStart
+          ? "Balance at the start of " + (since ? dayLabel(since) : "that day")
+          : "Real balance now"}{" "}
+        · {x.cur}
+      </label>
+      <div className="tabs">
+        {[false, true].map((start) => (
+          <button
+            key={String(start)}
+            type="button"
+            className={atStart === start ? "on" : ""}
+            aria-pressed={atStart === start}
+            onClick={() => setAtStart(start)}
+          >
+            {start ? "On the start date" : "Today"}
+          </button>
+        ))}
+      </div>
+      <input
+        key={String(atStart)}
+        id="known"
+        required
+        type="number"
+        inputMode="decimal"
+        min="0"
+        step="any"
+        name="amount"
+        placeholder={
+          atStart ? "Before that day's payments" : "Check your bank app"
+        }
+      />
+      <p>
+        {atStart
+          ? "Every payment since then is added up. You'll check today's balance before it replaces anything."
+          : "New alerts add to or subtract from this balance."}
+      </p>
       <h4>
         {plural(payments.length, "payment")} found
         {unclear ? " · " + unclear + " to review" : ""}
@@ -387,7 +507,9 @@ export function LinkSms({ x, modal, ctx }) {
         ))}
         {!payments.length && <p>No payments in this period.</p>}
       </section>
-      <button className="primary">Start SMS updates</button>
+      <button className="primary">
+        {atStart ? "Continue" : "Start SMS updates"}
+      </button>
     </form>
   );
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1
+
+- Save past bank transactions from any date, or every message on the phone. Linked accounts can add older ones without starting again.
+- When linking a bank, start from today's balance or from the balance on the start date, with a check before anything is replaced.
+
 ## 1.2.0
 
 - Keep bank balances current from SMS alerts. Link one or more chats to an account; codes and promotions are ignored, and unclear messages wait for your review.

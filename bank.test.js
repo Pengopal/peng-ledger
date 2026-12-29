@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   dayOf,
   decide,
+  extend,
   fingerprint,
   ingest,
   link,
@@ -193,4 +194,37 @@ test("other currencies convert, and own transfers are suggested", () => {
     pairs(d).map(([o, i]) => [o.amount, i.amount]),
     [[800.5, 800]],
   );
+});
+
+test("transactions from years ago can be added without changing the balance", () => {
+  const old = Array.from({ length: 5000 }, (_, i) =>
+      paid(i + 1, noon(1500) + i * 7200000),
+    ).filter((m) => m.at < now),
+    before = ingest(start(), "a", [paid(100, now + 1000)], rates).d,
+    at = noon(1501);
+  const r = ingest(before, "a", old, rates),
+    d = extend(r.d, "a", at);
+  assert.equal(r.added, 5000);
+  assert.equal(balance(d), 900);
+  assert.equal(d.items[0].sms.since, at);
+  assert.deepEqual(d.items[0].log, before.items[0].log);
+  assert.equal(ingest(d, "a", old, rates).added, 0);
+  assert.ok(valid(d, rates));
+});
+
+test("an account can start from its balance on a past date", () => {
+  const start = new Date(dayOf(now - 800 * DAY) + "T00:00").getTime();
+  let d = link(ledger(account()), "a", {
+    from: ["6222"],
+    ends: [],
+    amount: 50,
+    since: start,
+  });
+  // The first payment lands exactly at midnight and still counts.
+  d = ingest(d, "a", [got(500, start), paid(200, noon(400))], rates).d;
+  assert.equal(balance(d), 50);
+  assert.equal(preview(d, "a", start - 1, 1000, new Set()).balance, 1300);
+  d = reconcile(d, "a", start - 1, 1000, new Set());
+  assert.equal(balance(d), 1300);
+  assert.equal(balance(undoReconcile(d, "a")), 50);
 });
