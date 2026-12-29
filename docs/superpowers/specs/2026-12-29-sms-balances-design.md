@@ -78,7 +78,8 @@ If an alert's currency differs from the account's, convert it at the saved rate,
 
 A linked account has a **known balance**: an amount at an exact time. Its balance is that amount plus and minus later transactions. Earlier alerts are saved as transactions but do not change the balance.
 
-- Linking asks for the real balance now.
+- Linking saves transactions from any date, or every message on the phone. Older ones can be added later without changing the balance.
+- Linking asks for the real balance now, or the balance at the start date. A starting balance uses the Reconcile preview before it replaces anything.
 - "Update balance" on a linked account sets a new known balance now.
 - Past changes to a linked account go through Reconcile, not single-record editing.
 - Each day with transactions gets one closing balance. Quiet days carry the last one forward.

@@ -109,7 +109,11 @@ export function ingest(d, id, messages, rates) {
       (i) => i.id !== id && i.sms.from.some((f) => item.sms.from.includes(f)),
     );
   const fresh = [],
-    waiting = [];
+    waiting = [],
+    copies = new Map();
+  const remember = (t) =>
+    copies.set(t.copy, [...(copies.get(t.copy) || []), t.at]);
+  mine.forEach(remember);
   let mark = item.sms.mark;
   for (const m of messages) {
     if (!item.sms.from.includes(m.from)) continue;
@@ -151,15 +155,13 @@ export function ingest(d, id, messages, rates) {
     if (r.ref && refs.has(ref)) continue;
     if (r.ref) refs.add(ref);
     // Networks sometimes deliver one text twice.
-    if (
-      [...mine, ...fresh].some(
-        (t) => t.copy === copyOf(m) && Math.abs(t.at - m.at) < 3600000,
-      )
-    ) {
+    if (copies.get(copyOf(m))?.some((at) => Math.abs(at - m.at) < 3600000)) {
       waiting.push({ id: key, at: m.at, from: m.from, why: REPEAT });
       continue;
     }
-    fresh.push(toTx(item, m, r, rates));
+    const t = toTx(item, m, r, rates);
+    fresh.push(t);
+    remember(t);
   }
   if (!fresh.length && !waiting.length) return { d, added: 0 };
   const next = patch({ ...d, tx: [...(d.tx || []), ...fresh] }, id, (i) => ({
