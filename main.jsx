@@ -514,8 +514,8 @@ function Ledger({ record, save, lock, close }) {
     }
     const before = current.d.checked;
     // Saved prices keep their own time when nothing new arrived.
-    const checked = Object.keys(fresh).length ? Date.now() : before;
-    update({ alerts, checked }, { ...current.quotes, ...fresh });
+    const time = Object.keys(fresh).length ? Date.now() : before;
+    update({ alerts, checked: time }, { ...current.quotes, ...fresh });
     O(
       failed.length
         ? "Couldn’t refresh " +
