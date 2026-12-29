@@ -228,3 +228,28 @@ test("an account can start from its balance on a past date", () => {
   assert.equal(balance(d), 1300);
   assert.equal(balance(undoReconcile(d, "a")), 50);
 });
+
+test("a payment with its codes, repeats and answers counts once", () => {
+  const list = [
+      sms("OTP 1234 for Internal Transfer with Amount 300.00SAR", now + 1000),
+      sms("Debit Transfer Internal\nAmount 300 PKR\nTo *2222", now + 2000),
+    ],
+    odd = [1, 2, 3].map((n) =>
+      sms(`PKR ${n}0 adjusted on your account`, now + 2000 + n * 1000),
+    );
+  let d = ingest(start(), "a", [...list, ...odd], rates).d;
+  d = ingest(d, "a", [...list, ...odd], rates).d;
+  assert.equal(balance(d), 700);
+  // Totals follow each answer.
+  const totals = () => preview(d, "a", now, 1000, new Set());
+  assert.deepEqual([totals().in, totals().out], [0, 300]);
+  const once = decide(d, "a", odd[0], "in", 10, "PKR", rates, true);
+  d = decide(once, "a", odd[0], "in", 10, "PKR", rates, true);
+  assert.equal(d, once);
+  assert.deepEqual([totals().in, totals().out, balance(d)], [10, 300, 710]);
+  // A remembered answer settles similar messages already waiting.
+  d = ingest(d, "a", [...list, ...odd], rates).d;
+  assert.deepEqual([totals().in, balance(d)], [60, 760]);
+  assert.equal(d.items[0].sms.waiting.length, 0);
+  assert.equal(ingest(d, "a", [...list, ...odd], rates).d, d);
+});

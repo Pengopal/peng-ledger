@@ -515,7 +515,7 @@ export function LinkSms({ x, modal, ctx }) {
 }
 
 export function Review({ x, ctx }) {
-  const { change, fmt, rates, toast, back } = ctx,
+  const { d, change, rates, toast, back } = ctx,
     { waiting } = x.sms;
   const [bodies, setBodies] = useState(null),
     [denied, setDenied] = useState(false);
@@ -526,6 +526,10 @@ export function Review({ x, ctx }) {
         since: Math.min(...waiting.map((w) => w.at)),
       });
       setBodies(new Map(messages.map((m) => [fingerprint(m), m])));
+      // Newer versions can read alerts that older ones could not.
+      const { added } = ingest(d, x.id, messages, rates);
+      change((d) => ingest(d, x.id, messages, rates).d);
+      if (added) toast(plural(added, "message") + " recognized and added");
       setDenied(false);
     } catch (e) {
       setDenied(e.code === "DENIED");
@@ -539,19 +543,25 @@ export function Review({ x, ctx }) {
     const m = bodies.get(w.id),
       amount = +form.amount.value;
     if (choice !== "ignore" && !(amount > 0)) return toast("Enter the amount");
-    change((d) =>
-      decide(
-        d,
-        x.id,
-        m,
-        choice,
-        amount,
-        form.cur.value,
-        rates,
-        !!form.remember?.checked,
-      ),
-    );
-    if (waiting.length === 1) {
+    const remember = !!form.remember?.checked,
+      settle = (d) => {
+        const next = decide(
+          d,
+          x.id,
+          m,
+          choice,
+          amount,
+          form.cur.value,
+          rates,
+          remember,
+        );
+        return remember
+          ? ingest(next, x.id, [...bodies.values()], rates).d
+          : next;
+      };
+    const left = settle(d).items.find((i) => i.id === x.id).sms.waiting;
+    change(settle);
+    if (!left.length) {
       back();
       toast("All messages reviewed");
     }
@@ -615,13 +625,14 @@ export function Review({ x, ctx }) {
                   )}
                   <div className="answers">
                     {[
-                      ["in", "Money in"],
-                      ["out", "Money out"],
-                      ["ignore", shared ? "Not this one" : "Ignore"],
-                    ].map(([k, label]) => (
+                      ["in", "Money in", "pos"],
+                      ["out", "Money out", "neg"],
+                      ["ignore", shared ? "Not this one" : "Ignore", ""],
+                    ].map(([k, label, tone]) => (
                       <button
                         key={k}
                         type="button"
+                        className={tone}
                         onClick={(e) => answer(w, e.currentTarget.form, k)}
                       >
                         {label}
@@ -845,7 +856,7 @@ export function Reconcile({ x, modal, ctx }) {
           Money in<b className="pos">+{fmt(p.in, x.cur)}</b>
         </div>
         <div className="entry">
-          Money out<b>−{fmt(p.out, x.cur)}</b>
+          Money out<b className="neg">−{fmt(p.out, x.cur)}</b>
         </div>
         <div className="entry">
           <div className="grow">Balance now</div>

@@ -3,7 +3,7 @@ const alias = { RS: "PKR", SR: "SAR" };
 const money =
   /\b([A-Z]{2,3})\b\.?[ \t:]*(\d[\d,]*(?:\.\d+)?)|(?<![\d.,*])(\d[\d,]*(?:\.\d+)?)[ \t]*([A-Z]{2,3})\b/gi;
 const incoming =
-  /\b(received|incoming|credited|refund(?:ed)?|revers(?:ed|al)|deposited)\b/i;
+  /\b(received|incoming|credited|refund(?:ed)?|revers(?:ed|al)|deposited|(?:cash|atm) deposit|deposit atm)\b/i;
 const outgoing =
   /\b(charged|withdrawn|withdrawal|paid|sent|purchase|debited|debit transfer|outgoing)\b/i;
 const otpWord =
@@ -49,6 +49,7 @@ export function parseSms(body, codes) {
       text,
       /\bcard\s+(?:no\.?\s*)?[\d*xX]*?(\d{4})(?![\d*xX])/i,
       /^mada\S*\s*\*(\d{4})/im,
+      /^account\s*:?\s*\d*\*+(\d{3,4})\b/im,
       // The other person's digits also appear, so trust only the owner's side.
       add
         ? /\bto\s*:?\s*(?:a\/c\s*)?\*+(\d{3,4})\b/i
@@ -75,17 +76,19 @@ export function parseSms(body, codes) {
   if (uncertain.test(text)) return review("May not be a payment");
   const type = /refund|revers/i.test(text)
     ? "Refund"
-    : /withdraw/i.test(text)
-      ? "ATM withdrawal"
-      : /(online|internet|e-?commerce) purchase/i.test(text)
-        ? "Online purchase"
-        : /purchase|charged at/i.test(text)
-          ? "Card purchase"
-          : /\b(fee|charges)\b/i.test(text)
-            ? "Fee"
-            : add
-              ? "Transfer in"
-              : "Transfer out";
+    : add && /\bdeposit/i.test(text)
+      ? "Deposit"
+      : /withdraw/i.test(text)
+        ? "ATM withdrawal"
+        : /(online|internet|e-?commerce) purchase/i.test(text)
+          ? "Online purchase"
+          : /purchase|charged at/i.test(text)
+            ? "Card purchase"
+            : /\b(fee|charges)\b/i.test(text)
+              ? "Fee"
+              : add
+                ? "Transfer in"
+                : "Transfer out";
   const who = pick(
     text,
     /\bcharged at\s+([\s\S]+?)\s+via\b/i,
