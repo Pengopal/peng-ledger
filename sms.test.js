@@ -1,0 +1,128 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseSms } from "./sms.js";
+const codes = new Set(["PKR", "SAR", "USD"]);
+const read = (s) => parseSms(s, codes);
+const has = (s, want) => {
+  const got = read(s);
+  for (const [k, v] of Object.entries(want))
+    assert.equal(got[k], v, k + ": " + s);
+};
+test("one-line alerts", () => {
+  has(
+    "PKR 1,250.50 was charged at EXAMPLE STORE Lahore PAK via MCB Debit Card 1111 on 03-11-2026 at 12:30. Helpline: 042000000000",
+    {
+      kind: "payment",
+      dir: -1,
+      amount: 1250.5,
+      cur: "PKR",
+      type: "Card purchase",
+      who: "EXAMPLE STORE Lahore PAK",
+      own: "1111",
+    },
+  );
+  has(
+    "Dear Customer, PKR 20,000.00 has been withdrawn from MCB ATM through MCB Debit Card 400000******1111 on 03-11-2026 12:40 Helpline 042000000000",
+    {
+      kind: "payment",
+      dir: -1,
+      amount: 20000,
+      type: "ATM withdrawal",
+      own: "1111",
+    },
+  );
+  has(
+    "PKR 450.75 charged at EXAMPLE CLOUD SGP via MCB Debit Card *400000******1111 reversed on 03-11-2026 12:50. UAN 111000000",
+    {
+      kind: "payment",
+      dir: 1,
+      amount: 450.75,
+      type: "Refund",
+      who: "EXAMPLE CLOUD SGP",
+      own: "1111",
+    },
+  );
+  has(
+    "PKR 3,000.00 received from JANE DOE A/C*2222 via FT on 03-11-2026 13:00.Tx ID 9900112233",
+    {
+      kind: "payment",
+      dir: 1,
+      amount: 3000,
+      type: "Transfer in",
+      who: "JANE DOE",
+      own: "",
+      ref: "9900112233",
+    },
+  );
+});
+test("multi-line alerts use the owner's side", () => {
+  has(
+    "Debit Transfer Internal\nAmount 700 SAR\nBeneficiary JANE DOE\nTo *2222\nOn 03/11/26 13:10",
+    {
+      kind: "payment",
+      dir: -1,
+      amount: 700,
+      cur: "SAR",
+      type: "Transfer out",
+      who: "JANE DOE",
+      own: "",
+    },
+  );
+  has(
+    "Incoming IPS local transfer\nTo:*3333\nAmount:700 SAR\nRemitter:EXAMPLE COMPANY\nBy:SOME BANK\nOn:03/11/26 13:20",
+    {
+      kind: "payment",
+      dir: 1,
+      amount: 700,
+      own: "3333",
+      who: "EXAMPLE COMPANY",
+    },
+  );
+  has(
+    "Outgoing IPS local transfer\nFrom:*3333\nTo:JOHN D.\nAmount:800.50 SAR\nBy:SOME BANK\nIBAN:*4444\nOn:03/11/26 13:30",
+    {
+      kind: "payment",
+      dir: -1,
+      amount: 800.5,
+      own: "3333",
+      who: "JOHN D.",
+    },
+  );
+  has(
+    "POS Purchase\nAmount 45 SAR\nAt EXAMPLE CAFE\nMada-Atheer *5555\non 03/11/26 at 13:40",
+    {
+      kind: "payment",
+      dir: -1,
+      amount: 45,
+      type: "Card purchase",
+      who: "EXAMPLE CAFE",
+      own: "5555",
+    },
+  );
+});
+test("OTPs and other non-payments never count; unclear ones wait", () => {
+  for (const s of [
+    "OTP 1234 Login to ExampleOnline Dont share OTP with others",
+    "OTP 1234 for Internal Transfer with Amount 700.00SAR Dont share OTP with\nothers",
+    "123456 is your OTP for purchase of PKR 500",
+    "One time Password 123456 for purchase of PKR 500",
+    "One time Password for purchase of PKR 500 is 123456",
+    "Your One-Time Password (OTP) for PKR 500 sent to JANE is: 1234. Do not share it.",
+    "Use 123456 as One Time Password for your online purchase of PKR 500",
+    "Beneficiary JANE added. New beneficiary added successfully",
+    "Your purchase of PKR 500 was declined",
+    "Our branches are closed tomorrow",
+  ])
+    assert.equal(read(s).kind, "ignore", s);
+  for (const s of [
+    "PKR 500 sent to JANE DOE. We never ask for your OTP.",
+    "PKR 500 will be charged on Friday",
+    "PKR 500 sent. Fee PKR 10",
+    "PKR 500 adjusted on your account",
+  ])
+    assert.equal(read(s).kind, "review", s);
+  has("PKR 500 debited from A/C*1111. Available balance PKR 9,000", {
+    kind: "payment",
+    amount: 500,
+  });
+});

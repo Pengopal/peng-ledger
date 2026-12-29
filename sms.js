@@ -1,0 +1,107 @@
+// Reads one bank alert. Anything not clearly a completed payment is ignored or sent to review.
+const alias = { RS: "PKR", SR: "SAR" };
+const money =
+  /\b([A-Z]{2,3})\b\.?[ \t:]*(\d[\d,]*(?:\.\d+)?)|(?<![\d.,*])(\d[\d,]*(?:\.\d+)?)[ \t]*([A-Z]{2,3})\b/gi;
+const incoming =
+  /\b(received|incoming|credited|refund(?:ed)?|revers(?:ed|al)|deposited)\b/i;
+const outgoing =
+  /\b(charged|withdrawn|withdrawal|paid|sent|purchase|debited|debit transfer|outgoing)\b/i;
+const otpWord =
+  /\b(otp|one[- ]time (?:password|pin|passcode|code)|verification code)\b/i;
+const otpCode =
+  /\b(?:otp|password|pin|passcode|code)\b(?:\s+(?:is|code))?[\s:#-]*\d{4,8}\b|\b(?:otp|password|pin|passcode|code)\b[^\n]{0,120}?\bis\b[\s:]*\d{4,8}\b|\b\d{4,8}\s+(?:is|as)\b/i;
+const notPayment =
+  /\b(declined|failed|unsuccessful|not successful|insufficient|beneficiary (?:has been |was |is )?(?:successfully )?(?:added|activated|deleted|removed)|(?:added|adding|new|add) (?:a )?(?:new )?beneficiary)\b/i;
+const uncertain =
+  /\b(will be|is due|due date|request(?:ed)?|offer|discount|cashback|win|limit)\b/i;
+
+function amounts(text, codes) {
+  const found = [];
+  for (const m of text.matchAll(money)) {
+    const raw = (m[1] || m[4]).toUpperCase(),
+      cur = alias[raw] || raw,
+      amount = Number((m[2] || m[3]).replaceAll(",", ""));
+    if (!codes.has(cur) || !(amount > 0)) continue;
+    // A stated balance is not a payment.
+    if (/\b(balance|bal)\b[^\d\n]{0,20}$/i.test(text.slice(0, m.index)))
+      continue;
+    if (!found.some((x) => x.cur === cur && x.amount === amount))
+      found.push({ cur, amount });
+  }
+  return found;
+}
+const pick = (text, ...rules) => {
+  for (const rule of rules) {
+    const hit = text.match(rule)?.[1]?.trim();
+    if (hit) return hit;
+  }
+  return "";
+};
+
+export function parseSms(body, codes) {
+  const text = body.replace(/\r/g, "").trim(),
+    found = amounts(text, codes),
+    // "PKR 50 charged at SHOP reversed" gives the money back.
+    back = /\b(reversed|refunded)\b/i.test(text),
+    add = back || incoming.test(text),
+    cut = !back && outgoing.test(text);
+  const own = pick(
+      text,
+      /\bcard\s+(?:no\.?\s*)?[\d*xX]*?(\d{4})(?![\d*xX])/i,
+      /^mada\S*\s*\*(\d{4})/im,
+      // The other person's digits also appear, so trust only the owner's side.
+      add
+        ? /\bto\s*:?\s*(?:a\/c\s*)?\*+(\d{3,4})\b/i
+        : /\bfrom\s*:?\s*(?:a\/c\s*)?\*+(\d{3,4})\b/i,
+    ),
+    single = found.length === 1;
+  const review = (reason) => ({
+    kind: "review",
+    reason,
+    own,
+    single,
+    ...found[0],
+  });
+  if (otpWord.test(text))
+    return otpCode.test(text) || !found.length || add === cut
+      ? { kind: "ignore", reason: "OTP" }
+      : review("Mentions OTP");
+  if (notPayment.test(text))
+    return { kind: "ignore", reason: "Not a completed payment" };
+  if (!found.length) return { kind: "ignore", reason: "No amount" };
+  if (!add && !cut) return review("Unknown type");
+  if (add && cut) return review("Money in or out?");
+  if (found.length > 1) return review("More than one amount");
+  if (uncertain.test(text)) return review("May not be a payment");
+  const type = /refund|revers/i.test(text)
+    ? "Refund"
+    : /withdraw/i.test(text)
+      ? "ATM withdrawal"
+      : /(online|internet|e-?commerce) purchase/i.test(text)
+        ? "Online purchase"
+        : /purchase|charged at/i.test(text)
+          ? "Card purchase"
+          : /\b(fee|charges)\b/i.test(text)
+            ? "Fee"
+            : add
+              ? "Transfer in"
+              : "Transfer out";
+  const who = pick(
+    text,
+    /\bcharged at\s+([\s\S]+?)\s+via\b/i,
+    /^at\s*:?\s*(.+)$/im,
+    /\breceived from\s+([\s\S]+?)(?:\s+a\/c|\s+via|\s+on\s+\d|$)/i,
+    /^(?:remitter|beneficiary)\s*:?\s*(.+)$/im,
+    /\b(?:sent|paid) to\s+([\s\S]+?)(?:\s+a\/c|\s+via|\s+on\s+\d|$)/i,
+    /^to\s*:?\s*([^*\s].*)$/im,
+  ).replace(/\s+/g, " ");
+  return {
+    kind: "payment",
+    dir: add ? 1 : -1,
+    ...found[0],
+    type,
+    who,
+    own,
+    ref: pick(text, /\b(?:tx|txn|transaction) ?id\s*:?\s*(\w+)/i),
+  };
+}

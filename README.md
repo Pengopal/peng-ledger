@@ -32,6 +32,7 @@ Your savings might be in rupees, your stock portfolio in dollars and your credit
 | Summary | Tap net worth or a favorite category to see its history and projections. |
 | Explore | Browse accounts by category or currency, view archived items and build custom totals. |
 | Portfolio | Find accounts, update dated balances and share counts, and compare investment values with average purchase costs. |
+| Bank accounts | Link your bank's text alerts, review unclear ones, see transactions and reconcile from a known balance. |
 | Markets | Recognize companies by logo, inspect price and volume charts, and set alerts. |
 | Projections | Adjust savings, annual growth and the number of years to explore different scenarios. |
 | Profile | Search currencies by name or code, change category colors, encrypt the ledger, import data or check for updates. |
@@ -39,6 +40,8 @@ Your savings might be in rupees, your stock portfolio in dollars and your credit
 ## Install
 
 Download the signed APK from [GitHub Releases](https://github.com/Pengopal/peng-ledger/releases/latest). Android 7 or newer and an up-to-date Android System WebView are required. Open the APK and confirm installation. Future releases appear inside the app.
+
+Peng Ledger can read bank alerts, so it declares Android's SMS permission. In some countries Google Play Protect blocks a first install of any downloaded APK with that permission. Keep Play Protect on and install over ADB instead: `adb install Peng-Ledger-<version>.apk`. SMS access stays off until you link a chat and allow it.
 
 ## Getting started
 
@@ -62,6 +65,7 @@ Use **Peng Ledger CSV** for a history export from this app. Use **Restore backup
 
 - No account, analytics or finance server. The Android WebView stores the ledger on the phone. Uninstalling or clearing storage deletes it. No automatic cloud sync. JSON backups include cached quotes. Optional passphrase protection uses PBKDF2 and AES-GCM. There is no passphrase recovery. CSV exports are plaintext. Shared files can remain in the app cache.
 - The device contacts GitHub for updates. Yahoo Finance receives search terms and symbols. Balances and quantities stay local. This unofficial endpoint can be delayed, blocked or unavailable. Saved balances and cached quotes work offline. Metal futures track contracts rather than physical bullion.
+- SMS updates are optional. The app lists business senders, then reads only the chats you link, on the device. It saves the date, amount, type, merchant and card ending of each payment, not the message text. Banks may not text about every fee, so reconcile now and then. Plain JSON backups include these transactions.
 - Quotes refresh at launch and every 15 minutes while open. Alerts are evaluated at refresh time. No background trading or always-on alert service. The sample ledger uses simulated balances.
 - [ExchangeRate-API](https://www.exchangerate-api.com) provides daily rates. Conversion uses the last available rates for all dates. Historical charts combine saved balances with available daily prices. Changes include deposits and withdrawals. Gains use supplied average costs and exclude realized trades, fees, tax and dividends. Projections are hypothetical.
 - This is an independent app. The feature survey used [Sumio on Google Play](https://play.google.com/store/apps/details?id=com.fiduciaryapps.sumio) and [Sumio's website](https://www.sumio.app/). No third-party portfolio AI or cloud account is integrated.

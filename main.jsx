@@ -1,6 +1,11 @@
 import Market from "./market";
 import Logo from "./logo";
-import React, { useState as state, useEffect, useRef } from "react";
+import React, {
+  useState as state,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@capacitor/app";
 import {
@@ -61,7 +66,24 @@ import {
   seal,
   derive,
   unlock,
+  Sms,
 } from "./services";
+import {
+  forget,
+  ingest,
+  linked as linkedAccounts,
+  setKnown,
+  sinceMark,
+} from "./bank.js";
+import {
+  BankSection,
+  LinkSms,
+  Reconcile,
+  Refreshing,
+  Review,
+  SmsHelp,
+  Transactions,
+} from "./bank-screens";
 import seed from "./rates.json";
 import Updates from "./updates";
 import { Currency, Choose, Finder, Editor } from "./entry";
@@ -248,8 +270,21 @@ function Ledger({ record, save, lock, close }) {
     M(null);
     Q("");
     B("All");
-    window.scrollTo(0, 0);
   }
+  // Every new page and step starts at the top.
+  useLayoutEffect(() => {
+    document.querySelector(".shade")?.scrollTo(0, 0);
+  }, [
+    modal?.kind,
+    modal?.id,
+    modal?.cat,
+    modal?.currency,
+    modal?.s,
+    modal?.step,
+  ]);
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [page]);
   useEffect(() => {
     const sub = App.addListener("backButton", () => back());
     return () => {
@@ -291,7 +326,109 @@ function Ledger({ record, save, lock, close }) {
     ...watch,
     ...items.map((x) => x.sym).filter(Boolean),
   ]);
-  async function refresh() {
+  const [sync, setSync] = state(null),
+    [smsOff, setSmsOff] = state(false);
+  const syncing = useRef(false),
+    opened = useRef(false),
+    syncTimer = useRef();
+  const change = (fn) => update(fn(latest.current.d));
+  async function readSms() {
+    let added = 0;
+    try {
+      for (const { id } of linkedAccounts(latest.current.d)) {
+        const item = latest.current.d.items.find((i) => i.id === id);
+        const { messages } = await Sms.read({
+          from: item.sms.from,
+          since: sinceMark(item),
+        });
+        const result = ingest(latest.current.d, id, messages, rates.rates);
+        if (result.d !== latest.current.d) update(result.d);
+        added += result.added;
+      }
+      setSmsOff(false);
+    } catch (e) {
+      if (e.code === "DENIED") setSmsOff(true);
+      throw e;
+    }
+    return added;
+  }
+  /** Messages and prices together, with visible progress. */
+  async function refreshAll() {
+    if (syncing.current) return;
+    const now = latest.current.d,
+      bank = !now.demo && linkedAccounts(now).length > 0,
+      prices = now.auto && !(now.demo && page !== "Markets");
+    if (!bank && !prices) return toast("Automatic prices are off in Profile");
+    syncing.current = true;
+    clearTimeout(syncTimer.current);
+    const show = (part) => setSync((s) => ({ ...s, ...part }));
+    setSync({
+      sms: bank && { state: "run", text: "Checking…" },
+      prices: prices && { state: "run", text: "Updating…" },
+    });
+    let bad = false;
+    await Promise.all([
+      bank &&
+        // Long enough to see, even though reading takes a moment.
+        Promise.allSettled([
+          readSms(),
+          new Promise((done) => setTimeout(done, 700)),
+        ]).then(([r]) => {
+          bad ||= r.status === "rejected";
+          show({
+            sms:
+              r.status === "rejected"
+                ? {
+                    state: "bad",
+                    text:
+                      r.reason?.code === "DENIED"
+                        ? "SMS access is off"
+                        : "Could not read",
+                    denied: r.reason?.code === "DENIED",
+                  }
+                : {
+                    state: "ok",
+                    text: r.value
+                      ? r.value +
+                        " new transaction" +
+                        (r.value === 1 ? "" : "s")
+                      : "Nothing new",
+                  },
+          });
+        }),
+      prices &&
+        refresh((done, all) =>
+          show({
+            prices: { state: "run", text: `Updating ${done} of ${all}…` },
+          }),
+        )
+          .catch(() => ["prices"])
+          .then((failed) => {
+            bad ||= failed?.length > 0;
+            show({
+              prices: failed?.length
+                ? { state: "bad", text: "Showing saved prices" }
+                : { state: "ok", text: "Updated" },
+            });
+          }),
+    ]);
+    syncing.current = false;
+    syncTimer.current = setTimeout(() => setSync(null), bad ? 8000 : 2500);
+  }
+  const reading = sync?.sms?.state === "run",
+    pricing = sync?.prices?.state === "run";
+  const pending = (a) =>
+    a.some((i) => (i.sms && reading) || (i.sym && pricing));
+  // Keeps the figure's own size, so nothing jumps when it arrives.
+  const figure = (busy, content) =>
+    busy ? (
+      <span className="skeleton" aria-busy="true">
+        {content}
+      </span>
+    ) : (
+      content
+    );
+  async function refresh(progress) {
     if (refreshing.current || !latest.current.d.auto) return;
     refreshing.current = true;
     W(true);
@@ -307,11 +444,13 @@ function Ledger({ record, save, lock, close }) {
         } catch {
           failed.push("FX");
         }
-      const pending = [...symbols];
+      const queue = [...symbols];
+      let checked = 0;
       await Promise.all(
         Array.from({ length: 3 }, async () => {
-          while (pending.length) {
-            const s = pending.shift();
+          while (queue.length) {
+            const s = queue.shift();
+            progress?.(++checked, symbols.length);
             try {
               const q = await quote(s);
               if (
@@ -345,29 +484,46 @@ function Ledger({ record, save, lock, close }) {
           notify(s + " reached your price alert").catch(() => {});
         }
       }
+      const before = current.d.checked;
       update({ alerts, checked: Date.now() }, { ...current.quotes, ...fresh });
       O(
         failed.length
-          ? "Couldn’t refresh " + failed.join(", ") + ". Using saved values."
+          ? "Couldn’t refresh " +
+              failed.join(", ") +
+              ". Using saved values" +
+              (before
+                ? " from " + new Date(before).toLocaleString("en-GB")
+                : "") +
+              "."
           : "",
       );
+      return failed;
     } finally {
       refreshing.current = false;
       W(false);
     }
   }
   useEffect(() => {
-    if (!d.auto || (demo && page !== "Markets")) return;
-    refresh();
+    const prices = d.auto && !(demo && page !== "Markets"),
+      bank = !demo && linkedAccounts(latest.current.d).length > 0;
+    if (!opened.current && (prices || bank)) refreshAll();
+    else if (prices) refresh();
+    opened.current = true;
     const interval = setInterval(() => {
-      if (!document.hidden) refresh();
+      if (!document.hidden && prices) refresh();
     }, 900000);
     const resume = () => {
-      if (
-        !document.hidden &&
-        Date.now() - (latest.current.d.checked || 0) > 900000
-      )
-        refresh();
+      if (document.hidden) return;
+      if (prices && Date.now() - (latest.current.d.checked || 0) > 900000)
+        return refreshAll();
+      // A quick return only checks messages, and speaks up if there is news.
+      if (!latest.current.d.demo && !syncing.current)
+        readSms()
+          .then(
+            (n) =>
+              n && toast(n + " new bank transaction" + (n === 1 ? "" : "s")),
+          )
+          .catch(() => {});
     };
     document.addEventListener("visibilitychange", resume);
     return () => {
@@ -412,7 +568,7 @@ function Ledger({ record, save, lock, close }) {
         ))}
     </div>
   );
-  const change = (a) => {
+  const moved = (a) => {
     const before = total(a, date(1)),
       diff = total(a) - before;
     return (
@@ -457,13 +613,13 @@ function Ledger({ record, save, lock, close }) {
           </small>
         </div>
         <div className="right">
-          {fmt(total([i]))}
+          {figure(pending([i]), fmt(total([i])))}
           <small>
             {i.archived
               ? "Archived"
               : i.sym && a.cost
                 ? pct(100 * (a.p / a.cost - 1))
-                : change([i])}
+                : moved([i])}
           </small>
         </div>
       </button>
@@ -484,8 +640,8 @@ function Ledger({ record, save, lock, close }) {
           </small>
         </div>
         <div className="row">
-          <h2>{fmt(total(a))}</h2>
-          {change(a)}
+          <h2>{figure(pending(a), fmt(total(a)))}</h2>
+          {moved(a)}
         </div>
         {bar(a)}
       </button>
@@ -572,6 +728,17 @@ function Ledger({ record, save, lock, close }) {
       : modal?.currency
         ? items.filter((i) => i.cur === modal.currency)
         : items;
+  const ctx = {
+    d,
+    rates: rates.rates,
+    open,
+    go: M,
+    back,
+    change,
+    fmt,
+    toast,
+    refresh: refreshAll,
+  };
   const projection = forecast(total(selected), ...plan);
   const reset = () => {
     if (!confirm("Clear the sample portfolio and start your own ledger?"))
@@ -585,7 +752,10 @@ function Ledger({ record, save, lock, close }) {
   };
   const remove = () => {
     if (confirm("Delete this item and all its records?")) {
-      update({ items: d.items.filter((i) => i !== x) });
+      change((d) => {
+        const next = forget(d, x.id);
+        return { ...next, items: next.items.filter((i) => i.id !== x.id) };
+      });
       M(null);
     }
   };
@@ -659,6 +829,7 @@ function Ledger({ record, save, lock, close }) {
       { items: records, ...extra },
       feed ? { ...current.quotes, [feed.sym]: feed } : current.quotes,
     );
+    if (item.sms) change((d) => setKnown(d, item.id, last(item.log).p));
     M(null);
     toast("Balance saved");
   }
@@ -739,6 +910,13 @@ function Ledger({ record, save, lock, close }) {
               ? "Profile"
               : page}
         </h1>
+        <button
+          aria-label="Refresh"
+          disabled={!!sync && (reading || pricing)}
+          onClick={refreshAll}
+        >
+          <RefreshCw className={reading || pricing || busy ? "spin" : ""} />
+        </button>
         <button aria-label="Hide balances" onClick={() => Y(!hidden)}>
           {hidden ? <EyeOff /> : <Eye />}
         </button>
@@ -760,8 +938,37 @@ function Ledger({ record, save, lock, close }) {
         </div>
       )}
       {offline && <small>{offline}</small>}
+      {smsOff && !sync && <SmsHelp retry={refreshAll} />}
       {page === "Overview" && (
         <>
+          {linkedAccounts(d)
+            .filter((i) => i.sms.waiting.length || i.sms.low)
+            .map((i) => (
+              <section key={i.id} className="notice">
+                <button
+                  className="entry"
+                  onClick={() =>
+                    open({
+                      kind: i.sms.waiting.length ? "smsreview" : "detail",
+                      id: i.id,
+                    })
+                  }
+                >
+                  <div className="grow">
+                    {i.name}
+                    <small>
+                      {i.sms.waiting.length
+                        ? i.sms.waiting.length +
+                          (i.sms.waiting.length === 1
+                            ? " message to review"
+                            : " messages to review")
+                        : "Needs reconciling"}
+                    </small>
+                  </div>
+                  <ChevronRight />
+                </button>
+              </section>
+            ))}
           <div className="row">
             <h2>Favorites</h2>
             <button onClick={() => open({ kind: "favorites" })}>Edit</button>
@@ -776,8 +983,8 @@ function Ledger({ record, save, lock, close }) {
               </div>
             )}
             <strong>Net worth</strong>
-            <h1>{fmt(net)}</h1>
-            <div className="sub">{change(items)} today</div>
+            <h1>{figure(reading || pricing, fmt(net))}</h1>
+            <div className="sub">{moved(items)} today</div>
           </button>
           {pinned.filter((c) => groups.includes(c)).map(category)}
           {fav.map((i) => (
@@ -877,7 +1084,7 @@ function Ledger({ record, save, lock, close }) {
           />
           <section>
             <small>{filter === "All" ? "Net worth" : filter}</small>
-            <h2>{fmt(total(list))}</h2>
+            <h2>{figure(reading || pricing, fmt(total(list)))}</h2>
             {filter === "Investments" && (
               <>Unrealized gain · known costs {rel(gain)}</>
             )}
@@ -916,7 +1123,7 @@ function Ledger({ record, save, lock, close }) {
         <>
           <div className="row">
             <strong>Market prices</strong>
-            <button disabled={busy || !d.auto} onClick={refresh}>
+            <button disabled={busy || !d.auto} onClick={refreshAll}>
               <RefreshCw className={busy ? "spin" : ""} /> Refresh
             </button>
           </div>
@@ -1014,8 +1221,9 @@ function Ledger({ record, save, lock, close }) {
               Export history as CSV <ChevronRight />
             </button>
             <p>
-              Stored only on this device. Export before uninstalling. Shared
-              files may remain in the app cache.
+              Stored only on this device. A plain backup includes your bank
+              transactions; set a passphrase to encrypt it. Export before
+              uninstalling. Shared files may remain in the app cache.
             </p>
           </section>
 
@@ -1284,8 +1492,8 @@ function Ledger({ record, save, lock, close }) {
                         ? currencyName(modal.currency)
                         : "Net worth")}
                   </h2>
-                  <h1>{fmt(total(selected))}</h1>
-                  {change(selected)}
+                  <h1>{figure(pending(selected), fmt(total(selected)))}</h1>
+                  {moved(selected)}
                   <small>Since yesterday</small>
                 </div>
                 {!x && (
@@ -1351,6 +1559,7 @@ function Ledger({ record, save, lock, close }) {
                         <ChevronRight />
                       </button>
                     )}
+                    {!demo && <BankSection x={x} ctx={ctx} />}
                     <section>
                       <button
                         className="entry"
@@ -1408,6 +1617,14 @@ function Ledger({ record, save, lock, close }) {
                 )}
               </>
             )}
+            {modal.kind === "smslink" && x && (
+              <LinkSms {...{ x, modal, ctx }} />
+            )}
+            {modal.kind === "smsreview" && x?.sms && <Review {...{ x, ctx }} />}
+            {modal.kind === "smstx" && x && <Transactions {...{ x, ctx }} />}
+            {modal.kind === "reconcile" && x?.sms && (
+              <Reconcile {...{ x, modal, ctx }} />
+            )}
             {modal.kind === "records" && x && (
               <>
                 <div className="row">
@@ -1422,7 +1639,11 @@ function Ledger({ record, save, lock, close }) {
                   active={future}
                   on={setFuture}
                 />
-                <p>Tap a record to edit it.</p>
+                <p>
+                  {x.sms
+                    ? "SMS alerts update these. To correct a past day, use Reconcile balance."
+                    : "Tap a record to edit it."}
+                </p>
                 <section>
                   {[...x.log]
                     .reverse()
@@ -1432,7 +1653,16 @@ function Ledger({ record, save, lock, close }) {
                         <button
                           className="grow row"
                           onClick={() =>
-                            open({ kind: "edit", id: x.id, record: a })
+                            open(
+                              x.sms
+                                ? {
+                                    kind: "reconcile",
+                                    id: x.id,
+                                    step: 1,
+                                    day: a.day,
+                                  }
+                                : { kind: "edit", id: x.id, record: a },
+                            )
                           }
                         >
                           {x.investment || x.sym
@@ -1440,7 +1670,7 @@ function Ledger({ record, save, lock, close }) {
                             : fmt(a.p, x.cur)}{" "}
                           <small>{a.day}</small>
                         </button>
-                        {x.log.length > 1 && (
+                        {!x.sms && x.log.length > 1 && (
                           <button
                             aria-label="Delete record"
                             onClick={() => {
@@ -1628,6 +1858,16 @@ function Ledger({ record, save, lock, close }) {
             )}
           </article>
         </div>
+      )}
+      {sync && (
+        <Refreshing
+          sync={sync}
+          close={() => setSync(null)}
+          fix={async () => {
+            await Sms.requestPermissions().catch(() => {});
+            refreshAll();
+          }}
+        />
       )}
       {msg && <div className="toast">{msg}</div>}
     </main>
