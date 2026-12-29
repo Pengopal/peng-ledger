@@ -153,6 +153,16 @@ const bankData = (d, rates) =>
             Array.isArray(s.undo.log) &&
             texts(s.undo.flip)))),
   );
+/** Rejects when a request stalls, so nothing waits for it forever. */
+export function within(promise, ms) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, fail) => {
+      timer = setTimeout(() => fail(Error("Timed out")), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 export function valid(d, rates) {
   const symbol = (s) => typeof s === "string" && /^[A-Z0-9.^=-]{1,24}$/.test(s);
   const num = (n) => Number.isFinite(n) && n >= 0;

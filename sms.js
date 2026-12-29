@@ -1,10 +1,10 @@
 // Reads one bank alert. Anything not clearly a completed payment is ignored or sent to review.
 const alias = { RS: "PKR", SR: "SAR" };
 const money =
-  /\b(?!(?:of|for|by|is|was)\b)([A-Z]{2,3})\b\.?[ \t:]*(\d[\d,]*(?:\.\d+)?)|(?<![\d.,*])(\d[\d,]*(?:\.\d+)?)[ \t]*([A-Z]{2,3})\b/gi;
+  /\b(?!(?:of|for|by|is|was)\b)([A-Z]{2,3})(?![A-Z])\.?(?:-|(?:[^\S\n]|[:=])*)(\d[\d,]*(?:\.\d+)?)|(?<![\d.,*])(\d[\d,]*(?:\.\d+)?)[^\S\n]*([A-Z]{2,3})\b/gi;
 // Used when another short word sits before the number, as in "Fee 5 SAR".
 const amountFirst =
-  /(?<![\d.,*])()()(\d[\d,]*(?:\.\d+)?)[ \t]*([A-Z]{2,3})\b/gi;
+  /(?<![\d.,*])()()(\d[\d,]*(?:\.\d+)?)[^\S\n]*([A-Z]{2,3})\b/gi;
 const incoming =
   /\b(received|incoming|credited|refund(?:ed)?|revers(?:ed|al)|deposited|(?:cash|atm|payroll|salary) deposit|deposit atm)\b/i;
 const outgoing =
@@ -14,7 +14,9 @@ const otpWord =
 const otpCode =
   /\b(?:otp|password|pin|passcode|code)\b(?:\s+(?:is|code))?[\s:#-]*\d{4,8}\b|\b(?:otp|password|pin|passcode|code)\b[^\n]{0,120}?\bis\b[\s:]*\d{4,8}\b|\b\d{4,8}\s+(?:is|as)\b/i;
 const notPayment =
-  /\b(declined|failed|unsuccessful|not successful|insufficient|beneficiary (?:has been |was |is )?(?:successfully )?(?:added|activated|deleted|removed)|(?:added|adding|new|add) (?:a )?(?:new )?beneficiary)\b/i;
+  /\b(declined|failed|unsuccessful|not successful|insufficient)\b/i;
+const beneficiary =
+  /\b(beneficiary (?:has been |was |is )?(?:successfully )?(?:added|activated|deleted|removed)|(?:added|adding|new|add) (?:a )?(?:new )?beneficiary)\b/i;
 const uncertain =
   /\b(will be|is due|due date|request(?:ed)?|offer|discount|cashback|win|limit)\b/i;
 
@@ -34,6 +36,23 @@ function amounts(text, codes, rule = money) {
   return found.length || rule === amountFirst
     ? found
     : amounts(text, codes, amountFirst);
+}
+// Dates, times, percentages, masked accounts, references and phone numbers.
+const notMoney =
+  /\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}[ -]?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[ ,-]*(?:\d{2,4}\b)?|\d{1,2}:\d{2}(?::\d{2})?|\d[\d.,]*\s*%|[\dx]*[*x]+\d+|\b(?:ref|id|no|number|card|a\/c|account|ending|code|call|helpline|dial)\b\.?[\s:#]*(?:\w+[\s:#]+)?\d[\d-]*(?![\d,]*\.\d)|\b(?:balance|bal)\b[^\d\n]{0,20}[\d.,]+/gi;
+/** A number that looks like money although no known currency is beside it. */
+function possible(text, payment) {
+  const rest = text.replace(notMoney, " "),
+    hit =
+      rest.match(
+        /(?<![\w.,])(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+\.\d{2})(?![\w,]|\.\d)/,
+      ) ||
+      rest.match(
+        /\b(?:amount|amt|rupees|riyals?)\b[^\d\n]{0,12}(\d[\d,]*(?:\.\d+)?)/i,
+      ) ||
+      rest.match(/(?<![\w.,])(\d[\d,]*)\s*(?:rupees|riyals?|\/-)/i) ||
+      (payment && rest.match(/(?<![\w.,/-])(\d{1,7})(?![\w/-]|[.,]\d)/));
+  return hit ? Number(hit[1].replaceAll(",", "")) : 0;
 }
 const pick = (text, ...rules) => {
   for (const rule of rules) {
@@ -57,8 +76,8 @@ export function parseSms(body, codes) {
       /^account\s*:?\s*\d*\*+(\d{3,4})\b/im,
       // The other person's digits also appear, so trust only the owner's side.
       add
-        ? /\bto\s*:?\s*(?:a\/c\s*)?\*+(\d{3,4})\b/i
-        : /\bfrom\s*:?\s*(?:a\/c\s*)?\*+(\d{3,4})\b/i,
+        ? /\b(?:to|in|into)\s*:?\s*(?:your\s+)?(?:(?:a\/c|account)\s*)?\d*[*x]+(\d{3,4})\b/i
+        : /\bfrom\s*:?\s*(?:your\s+)?(?:(?:a\/c|account)\s*)?\d*[*x]+(\d{3,4})\b/i,
     ),
     single = found.length === 1;
   const review = (reason) => ({
@@ -76,7 +95,17 @@ export function parseSms(body, codes) {
       : review("Mentions OTP");
   if (notPayment.test(text))
     return { kind: "ignore", reason: "Not a completed payment" };
-  if (!found.length) return { kind: "ignore", reason: "No amount" };
+  if (beneficiary.test(text))
+    return found.length && add !== cut
+      ? review("May not be a payment")
+      : { kind: "ignore", reason: "Not a completed payment" };
+  if (!found.length) {
+    // Never drop a possible payment silently: the owner checks it.
+    const amount = possible(text, add || cut);
+    return amount > 0
+      ? { ...review("Check the amount"), amount, single: true }
+      : { kind: "ignore", reason: "No amount" };
+  }
   if (!add && !cut) return review("Unknown type");
   if (add && cut) return review("Money in or out?");
   if (found.length > 1) return review("More than one amount");
@@ -102,7 +131,7 @@ export function parseSms(body, codes) {
     /^at\s*:?\s*(.+)$/im,
     /\breceived from\s+([\s\S]+?)(?:\s+a\/c|\s+via|\s+on\s+\d|$)/i,
     /^(?:remitter|beneficiary)\s*:?\s*(.+)$/im,
-    /\b(?:sent|paid) to\s+([\s\S]+?)(?:\s+a\/c|\s+via|\s+on\s+\d|$)/i,
+    /\b(?:sent|paid) to\s+([\s\S]+?)(?:\s+from|\s+a\/c|\s+via|\s+on\s+\d|$)/i,
     /^to\s*:?\s*([^*\s].*)$/im,
   ).replace(/\s+/g, " ");
   return {
