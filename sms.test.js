@@ -108,6 +108,18 @@ test("cash deposits are money in", () => {
     type: "Deposit",
     own: "333",
   });
+  // "of 900" is not a currency and an amount.
+  has("Payroll deposit \nof 900 SAR\nAccount *3333\non 03/11/26 - 09:15 ", {
+    kind: "payment",
+    dir: 1,
+    amount: 900,
+    cur: "SAR",
+    type: "Deposit",
+    own: "3333",
+  });
+  has("Fee 5 SAR charged", { kind: "payment", dir: -1, amount: 5 });
+  has("Paid from ID 1234 PKR 500", { kind: "payment", amount: 500 });
+  has("Your balance is 900 SAR", { kind: "ignore" });
   has("Security deposit of PKR 500 paid", { dir: -1, type: "Transfer out" });
 });
 test("OTPs and other non-payments never count; unclear ones wait", () => {

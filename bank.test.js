@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  caughtUp,
   dayOf,
   decide,
   extend,
@@ -61,7 +62,7 @@ test("new alerts change the balance once; older ones are only saved", () => {
   assert.equal(r.added, 4);
   assert.equal(balance(r.d), 850);
   assert.equal(r.d.items[0].sms.mark, now + 2000);
-  assert.equal(sinceMark(r.d.items[0]), now + 2000 - DAY);
+  assert.equal(sinceMark(caughtUp(r.d, "a").items[0]), now + 2000 - DAY);
   // A message that Android released late, plus the overlap read again.
   const late = ingest(r.d, "a", [...list, paid(10, now + 500)], rates);
   assert.equal(late.added, 1);
@@ -252,4 +253,25 @@ test("a payment with its codes, repeats and answers counts once", () => {
   assert.deepEqual([totals().in, balance(d)], [60, 760]);
   assert.equal(d.items[0].sms.waiting.length, 0);
   assert.equal(ingest(d, "a", [...list, ...odd], rates).d, d);
+});
+
+test("missed messages are read again once, without counting a known gap twice", () => {
+  const pay = sms("Payroll deposit\nof 900 PKR\nAccount *3333", noon(20));
+  let d = ingest(start(), "a", [paid(100, noon(3))], rates).d;
+  // An older version passed the pay message, so the owner entered the real balance.
+  d = reconcile(d, "a", noon(30), 1000, new Set(), 1800);
+  assert.equal(balance(d), 1800);
+  assert.equal(sinceMark(d.items[0]), d.items[0].sms.since);
+  d = ingest(d, "a", [pay, paid(100, noon(3))], rates).d;
+  assert.equal(balance(d), 1800);
+  assert.deepEqual(d.tx.map((t) => t.type).sort(), [
+    "Card purchase",
+    "Deposit",
+  ]);
+  d = caughtUp(d, "a");
+  assert.equal(sinceMark(d.items[0]), d.items[0].sms.mark - DAY);
+  assert.ok(valid(d, rates));
+  // Without a saved difference it adds to the balance.
+  d = reconcile(start(), "a", noon(30), 1000, new Set());
+  assert.equal(balance(ingest(d, "a", [pay], rates).d), 1900);
 });

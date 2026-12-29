@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.3
+
+- Recognize payroll and salary deposits, and amounts written like "of 900 SAR".
+- After updating, linked chats are read once more from their start date to add payments that were missed. A payment already covered by an unlisted difference isn't counted twice.
+- Transactions and review cards are green for money in and red for money out.
+
 ## 1.2.2
 
 - Count cash deposits at an ATM as money in.

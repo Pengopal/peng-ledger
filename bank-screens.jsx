@@ -48,6 +48,8 @@ const dayLabel = (at) =>
     month: "short",
     year: "numeric",
   });
+// Green for money in, red for money out.
+const flow = (dir) => (dir > 0 ? " in" : dir < 0 ? " out" : "");
 const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
 
 export const canLink = (x) => !x.sym && !x.investment && !x.debt;
@@ -161,14 +163,14 @@ export function SmsHelp({ retry }) {
 
 function Payment({ t, fmt }) {
   return (
-    <div className="entry">
+    <div className={"entry flow" + flow(t.dir)}>
       <div className="grow">
         {t.who || t.type}
         <small>
           {t.type} · {when(t.at)}
         </small>
       </div>
-      <div className={"right " + (t.dir > 0 ? "pos" : "")}>
+      <div className={"right " + (t.dir > 0 ? "pos" : "neg")}>
         {t.dir > 0 ? "+" : "−"}
         {fmt(t.amount, t.cur)}
       </div>
@@ -592,7 +594,7 @@ export function Review({ x, ctx }) {
               );
             const r = parseSms(m.body, new Set(Object.keys(rates)));
             return (
-              <section key={w.id}>
+              <section key={w.id} className={"flow" + flow(r.dir || r.likely)}>
                 <form onSubmit={(e) => e.preventDefault()}>
                   <strong>
                     {shared
@@ -694,7 +696,7 @@ export function Transactions({ x, ctx }) {
                 })}
               </h4>
             )}
-            <section className="tx">
+            <section className={"tx flow" + (t.off ? "" : flow(t.dir))}>
               <button
                 className="entry"
                 aria-expanded={picked === t.id}
@@ -710,7 +712,7 @@ export function Transactions({ x, ctx }) {
                     {t.est ? " · Estimated " + fmt(t.value, x.cur) : ""}
                   </small>
                 </div>
-                <div className={"right " + (t.dir > 0 ? "pos" : "")}>
+                <div className={"right " + (t.dir > 0 ? "pos" : "neg")}>
                   {t.dir > 0 ? "+" : "−"}
                   {fmt(t.amount, t.cur)}
                 </div>
@@ -884,12 +886,18 @@ export function Reconcile({ x, modal, ctx }) {
       <details>
         <summary>{plural(p.list.length, "transaction")}</summary>
         {p.list.map((t) => (
-          <label key={t.id} className="entry">
+          <label
+            key={t.id}
+            className={"entry flow" + (left.has(t.id) ? "" : flow(t.dir))}
+          >
             <div className="grow">
               {t.who || t.type}
               <small>
-                {t.dir > 0 ? "+" : "−"}
-                {fmt(t.value, x.cur)} · {when(t.at)}
+                <span className={t.dir > 0 ? "pos" : "neg"}>
+                  {t.dir > 0 ? "+" : "−"}
+                  {fmt(t.value, x.cur)}
+                </span>{" "}
+                · {when(t.at)}
               </small>
             </div>
             <input

@@ -70,6 +70,7 @@ import {
 } from "./services";
 import {
   forget,
+  caughtUp,
   ingest,
   linked as linkedAccounts,
   setKnown,
@@ -342,7 +343,8 @@ function Ledger({ record, save, lock, close }) {
           since: sinceMark(item),
         });
         const result = ingest(latest.current.d, id, messages, rates.rates);
-        if (result.d !== latest.current.d) update(result.d);
+        const next = caughtUp(result.d, id);
+        if (next !== latest.current.d) update(next);
         added += result.added;
       }
       setSmsOff(false);
