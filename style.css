@@ -780,6 +780,14 @@ article .actions {
   color: #a9d7ff;
   border-radius: 14px;
 }
+.answers .pos {
+  background: #1d4a2a;
+  color: #a6f0b4;
+}
+.answers .neg {
+  background: #5a2130;
+  color: #ffb3c1;
+}
 .answers button:last-child {
   background: #2b2b31;
   color: var(--ink);

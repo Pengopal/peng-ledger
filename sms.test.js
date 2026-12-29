@@ -100,6 +100,16 @@ test("multi-line alerts use the owner's side", () => {
     },
   );
 });
+test("cash deposits are money in", () => {
+  has("Deposit ATM\nAmount 900 SAR\nAccount 111*333\nOn 03/11/26 at 13:50", {
+    kind: "payment",
+    dir: 1,
+    amount: 900,
+    type: "Deposit",
+    own: "333",
+  });
+  has("Security deposit of PKR 500 paid", { dir: -1, type: "Transfer out" });
+});
 test("OTPs and other non-payments never count; unclear ones wait", () => {
   for (const s of [
     "OTP 1234 Login to ExampleOnline Dont share OTP with others",

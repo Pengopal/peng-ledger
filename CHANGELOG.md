@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.2
+
+- Count cash deposits at an ATM as money in.
+- Review buttons are green for money in and red for money out. "Do the same for similar messages" also settles those already waiting.
+- An answered message can never be counted twice.
+
 ## 1.2.1
 
 - Save past bank transactions from any date, or every message on the phone. Linked accounts can add older ones without starting again.

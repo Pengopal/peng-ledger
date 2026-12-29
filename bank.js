@@ -40,6 +40,9 @@ const counted = (d, item) =>
   txOf(d, item.id)
     .filter((t) => !t.off && t.at > item.sms.known.at)
     .sort((a, b) => a.at - b.at);
+// Banks show three or four digits of the same account.
+const endsMatch = (item, own) =>
+  !!own && item.sms.ends.some((e) => e.endsWith(own) || own.endsWith(e));
 const patch = (d, id, change) => ({
   ...d,
   items: d.items.map((i) => (i.id === id ? { ...i, ...change(i) } : i)),
@@ -91,17 +94,18 @@ function toTx(item, m, r, rates) {
     ...(same ? {} : { est: true }),
   };
 }
-/** Adds new messages to one account. Returns the same `d` when nothing is new. */
+/**
+ * Adds new messages to one account. Returns the same `d` when nothing is new.
+ * Waiting messages that can now be read, or now have a remembered answer, are settled too.
+ */
 export function ingest(d, id, messages, rates) {
   const item = d.items.find((i) => i.id === id);
   if (!item?.sms) return { d, added: 0 };
   const codes = new Set(Object.keys(rates)),
     mine = txOf(d, id),
-    seen = new Set([
-      ...mine.map((t) => t.id),
-      ...item.sms.waiting.map((w) => w.id),
-      ...item.sms.skipped,
-    ]),
+    seen = new Set([...mine.map((t) => t.id), ...item.sms.skipped]),
+    asked = new Map(item.sms.waiting.map((w) => [w.id, w.why])),
+    settled = new Set(),
     refs = new Set(
       mine.filter((t) => t.ref).map((t) => [t.ref, t.dir, t.amount].join()),
     ),
@@ -119,8 +123,9 @@ export function ingest(d, id, messages, rates) {
     if (!item.sms.from.includes(m.from)) continue;
     mark = Math.max(mark, m.at);
     const key = fingerprint(m);
-    if (seen.has(key)) continue;
+    if (seen.has(key) || [SHARED, REPEAT].includes(asked.get(key))) continue;
     seen.add(key);
+    if (asked.has(key)) settled.add(key);
     let r = parseSms(m.body, codes);
     if (r.kind === "ignore") continue;
     if (r.kind === "review") {
@@ -135,12 +140,10 @@ export function ingest(d, id, messages, rates) {
         };
     }
     const others = sharing.filter((i) => i.sms.from.includes(m.from));
-    if (others.length && !(r.own && item.sms.ends.includes(r.own))) {
+    if (others.length && !endsMatch(item, r.own)) {
       if (
         others.some(
-          (i) =>
-            (r.own && i.sms.ends.includes(r.own)) ||
-            txOf(d, i.id).some((t) => t.id === key),
+          (i) => endsMatch(i, r.own) || txOf(d, i.id).some((t) => t.id === key),
         )
       )
         continue;
@@ -163,9 +166,18 @@ export function ingest(d, id, messages, rates) {
     fresh.push(t);
     remember(t);
   }
-  if (!fresh.length && !waiting.length) return { d, added: 0 };
+  const left = [
+    ...item.sms.waiting.filter((w) => !settled.has(w.id)),
+    ...waiting,
+  ];
+  if (
+    !fresh.length &&
+    left.length === asked.size &&
+    left.every((w) => asked.get(w.id) === w.why)
+  )
+    return { d, added: 0 };
   const next = patch({ ...d, tx: [...(d.tx || []), ...fresh] }, id, (i) => ({
-    sms: { ...i.sms, mark, waiting: [...i.sms.waiting, ...waiting] },
+    sms: { ...i.sms, mark, waiting: left },
   }));
   return { d: rebuild(next, id), added: fresh.length };
 }
@@ -175,6 +187,8 @@ export function decide(d, id, m, answer, amount, cur, rates, remember) {
   const item = d.items.find((i) => i.id === id),
     key = fingerprint(m),
     why = item.sms.waiting.find((w) => w.id === key)?.why;
+  // Already answered, for example by a double tap.
+  if (!why) return d;
   // The answer settles this message for every account that shares the chat,
   // except "not this account", which leaves it waiting for the others.
   const only = answer === "ignore" && why === SHARED;
