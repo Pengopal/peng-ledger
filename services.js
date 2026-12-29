@@ -2,7 +2,7 @@ import { CapacitorHttp, registerPlugin } from "@capacitor/core";
 import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { LocalNotifications } from "@capacitor/local-notifications";
-import { parseQuote } from "./ledger";
+import { parseQuote, within } from "./ledger";
 import { readSeries, windows } from "./series.js";
 export const Sms = registerPlugin("Sms");
 export async function getSeries(sym, currency, period) {
@@ -20,13 +20,17 @@ export async function getSeries(sym, currency, period) {
 }
 
 async function get(url) {
-  const r = await CapacitorHttp.get({
-    url,
-    headers: { "User-Agent": "Mozilla/5.0" },
-    responseType: "json",
-    connectTimeout: 10000,
-    readTimeout: 12000,
-  });
+  // The native limits don't cover a stalled name lookup or a trickling reply.
+  const r = await within(
+    CapacitorHttp.get({
+      url,
+      headers: { "User-Agent": "Mozilla/5.0" },
+      responseType: "json",
+      connectTimeout: 8000,
+      readTimeout: 10000,
+    }),
+    12000,
+  );
   if (r.status !== 200) throw Error();
   return r.data;
 }

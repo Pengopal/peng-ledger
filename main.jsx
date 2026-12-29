@@ -55,6 +55,7 @@ import {
   position,
   value,
   valid,
+  within,
   colors,
 } from "./ledger";
 import {
@@ -105,6 +106,7 @@ const categories = [
   "Metals",
   "Other",
 ];
+const PRICE_WAIT = 10000;
 const unique = (a) => [...new Set(a)];
 
 const pct = (v) => (v > 0 ? "+" : "") + v.toFixed(2) + "%";
@@ -247,7 +249,7 @@ function Ledger({ record, save, lock, close }) {
     [plan, J] = state([500, 6, 10]);
   const latest = useRef(record),
     timer = useRef(),
-    refreshing = useRef(false);
+    refreshing = useRef(null);
   const activeLock = useRef(lock);
   activeLock.current = lock;
   latest.current = record;
@@ -368,7 +370,8 @@ function Ledger({ record, save, lock, close }) {
       sms: bank && { state: "run", text: "Checking…" },
       prices: prices && { state: "run", text: "Updating…" },
     });
-    let bad = false;
+    let bad = false,
+      waiting = true;
     await Promise.all([
       bank &&
         // Long enough to see, even though reading takes a moment.
@@ -399,13 +402,21 @@ function Ledger({ record, save, lock, close }) {
           });
         }),
       prices &&
-        refresh((done, all) =>
-          show({
-            prices: { state: "run", text: `Updating ${done} of ${all}…` },
-          }),
+        // Balances show their saved prices after this long. Any slower prices
+        // still arrive in the background.
+        within(
+          refresh(
+            (done, all) =>
+              waiting &&
+              show({
+                prices: { state: "run", text: `Updating ${done} of ${all}…` },
+              }),
+          ),
+          PRICE_WAIT,
         )
           .catch(() => ["prices"])
           .then((failed) => {
+            waiting = false;
             bad ||= failed?.length > 0;
             show({
               prices: failed?.length
@@ -430,13 +441,21 @@ function Ledger({ record, save, lock, close }) {
     ) : (
       content
     );
-  async function refresh(progress) {
-    if (refreshing.current || !latest.current.d.auto) return;
-    refreshing.current = true;
+  /** Asking again while prices are loading waits for the same result. */
+  function refresh(progress) {
+    if (!latest.current.d.auto) return Promise.resolve();
+    refreshing.current ||= fetchPrices(progress).finally(() => {
+      refreshing.current = null;
+      W(false);
+    });
+    return refreshing.current;
+  }
+  async function fetchPrices(progress) {
     W(true);
-    let failed = [],
-      fresh = {};
-    try {
+    const failed = [],
+      fresh = {},
+      stop = Date.now() + 45000;
+    const newRates = async () => {
       if (Date.now() / 1000 >= rates.time_next_update_unix)
         try {
           const next = await fx();
@@ -446,64 +465,69 @@ function Ledger({ record, save, lock, close }) {
         } catch {
           failed.push("FX");
         }
-      const queue = [...symbols];
-      let checked = 0;
-      await Promise.all(
-        Array.from({ length: 3 }, async () => {
-          while (queue.length) {
-            const s = queue.shift();
-            progress?.(++checked, symbols.length);
-            try {
-              const q = await quote(s);
-              if (
-                items.some(
-                  (x) =>
-                    x.sym === s &&
-                    (x.cur !== q.cur ||
-                      (x.exchange === "XNGS" && q.code !== "NMS")),
-                )
-              )
-                throw Error();
-              fresh[s] = q;
-            } catch {
-              failed.push(s);
-            }
+    };
+    const queue = [...symbols];
+    let checked = 0;
+    await Promise.all([
+      newRates(),
+      ...Array.from({ length: 3 }, async () => {
+        while (queue.length) {
+          const s = queue.shift();
+          // On a very slow connection the rest keep their saved prices.
+          if (Date.now() > stop) {
+            failed.push(s);
+            continue;
           }
-        }),
-      );
-      const current = latest.current;
-      if (current.d.demo !== demo || !current.d.auto) return;
-      const alerts = { ...current.d.alerts };
-      for (const [s, a] of Object.entries(alerts)) {
-        if (
-          fresh[s] &&
-          a.target > 0 &&
-          !a.hit &&
-          (a.above ? fresh[s].p >= a.target : fresh[s].p <= a.target)
-        ) {
-          alerts[s] = { ...a, hit: true };
-          toast(s + " reached your price alert");
-          notify(s + " reached your price alert").catch(() => {});
+          progress?.(++checked, symbols.length);
+          try {
+            const q = await quote(s);
+            if (
+              items.some(
+                (x) =>
+                  x.sym === s &&
+                  (x.cur !== q.cur ||
+                    (x.exchange === "XNGS" && q.code !== "NMS")),
+              )
+            )
+              throw Error();
+            fresh[s] = q;
+          } catch {
+            failed.push(s);
+          }
         }
+      }),
+    ]);
+    const current = latest.current;
+    if (current.d.demo !== demo || !current.d.auto) return;
+    const alerts = { ...current.d.alerts };
+    for (const [s, a] of Object.entries(alerts)) {
+      if (
+        fresh[s] &&
+        a.target > 0 &&
+        !a.hit &&
+        (a.above ? fresh[s].p >= a.target : fresh[s].p <= a.target)
+      ) {
+        alerts[s] = { ...a, hit: true };
+        toast(s + " reached your price alert");
+        notify(s + " reached your price alert").catch(() => {});
       }
-      const before = current.d.checked;
-      update({ alerts, checked: Date.now() }, { ...current.quotes, ...fresh });
-      O(
-        failed.length
-          ? "Couldn’t refresh " +
-              failed.join(", ") +
-              ". Using saved values" +
-              (before
-                ? " from " + new Date(before).toLocaleString("en-GB")
-                : "") +
-              "."
-          : "",
-      );
-      return failed;
-    } finally {
-      refreshing.current = false;
-      W(false);
     }
+    const before = current.d.checked;
+    // Saved prices keep their own time when nothing new arrived.
+    const time = Object.keys(fresh).length ? Date.now() : before;
+    update({ alerts, checked: time }, { ...current.quotes, ...fresh });
+    O(
+      failed.length
+        ? "Couldn’t refresh " +
+            failed.join(", ") +
+            ". Using saved values" +
+            (before
+              ? " from " + new Date(before).toLocaleString("en-GB")
+              : "") +
+            "."
+        : "",
+    );
+    return failed;
   }
   useEffect(() => {
     const prices = d.auto && !(demo && page !== "Markets"),

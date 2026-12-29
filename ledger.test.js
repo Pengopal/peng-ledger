@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   initial,
   valid,
+  within,
   position,
   value,
   forecast,
@@ -218,4 +219,10 @@ test("moving averages require a full window and roll forward", () => {
     ),
     [null, null, 2, 3, 4],
   );
+});
+
+test("a stalled request gives up, a finished one passes through", async () => {
+  await assert.rejects(within(new Promise(() => {}), 20));
+  await assert.rejects(within(Promise.reject(Error("offline")), 1000));
+  assert.equal(await within(Promise.resolve(5), 1000), 5);
 });

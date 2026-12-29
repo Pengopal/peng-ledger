@@ -49,7 +49,7 @@ const patch = (d, id, change) => ({
 });
 // Raise this when sms.js learns to read more alerts. Every linked chat is then
 // read once more from its start, because older versions passed those messages.
-const READER = 2;
+const READER = 3;
 export const sinceMark = (item) =>
   item.sms.reader === READER
     ? Math.max(0, item.sms.mark - DAY)
@@ -169,6 +169,7 @@ export function ingest(d, id, messages, rates) {
     let r = parseSms(m.body, codes);
     if (r.kind === "ignore") continue;
     if (r.kind === "review") {
+      if (!r.cur) r = { ...r, cur: item.cur };
       const rule = d.smsRules?.[wording(m.body)];
       if (rule === "ignore") continue;
       if (rule && r.single)

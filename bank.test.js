@@ -275,3 +275,14 @@ test("missed messages are read again once, without counting a known gap twice", 
   d = reconcile(start(), "a", noon(30), 1000, new Set());
   assert.equal(balance(ingest(d, "a", [pay], rates).d), 1900);
 });
+
+test("an answer for amounts without a currency uses the account's", () => {
+  const moved = (n, at) => sms(`${n}.00 moved on your account`, at);
+  const list = [moved("1,500", now + 1000), moved("2,500", now + 2000)];
+  let d = ingest(start(), "a", list, rates).d;
+  assert.equal(d.items[0].sms.waiting.length, 2);
+  d = decide(d, "a", list[0], "in", 1500, "PKR", rates, true);
+  d = ingest(d, "a", list, rates).d;
+  assert.equal(balance(d), 5000);
+  assert.ok(valid(d, rates));
+});

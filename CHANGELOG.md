@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.4
+
+- Read alerts where the amount touches the currency, such as "PKR500.00 sent to".
+- An alert with a possible amount the app can't read for certain now waits in Review instead of being skipped. One-time codes are still ignored.
+- After updating, linked chats are read once more from their start date to add what was missed.
+- On a slow or missing connection, balances show the last saved prices after 10 seconds instead of loading for minutes.
+
 ## 1.2.3
 
 - Recognize payroll and salary deposits, and amounts written like "of 900 SAR".

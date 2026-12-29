@@ -100,6 +100,47 @@ test("multi-line alerts use the owner's side", () => {
     },
   );
 });
+test("amounts joined to the currency are read", () => {
+  has(
+    "PKR7,250.00 sent to JANE DOE ABC/Example from A/C XXXXXXXXXXXX4321 via RAAST on 03-11-2026 01:15:20 PM Tx ID AB123456789012345",
+    {
+      kind: "payment",
+      dir: -1,
+      amount: 7250,
+      cur: "PKR",
+      type: "Transfer out",
+      who: "JANE DOE ABC/Example",
+      own: "4321",
+      ref: "AB123456789012345",
+    },
+  );
+  has("Rs.500 received from JANE DOE A/C XXXX2222 to A/C XXXX4321", {
+    dir: 1,
+    amount: 500,
+    cur: "PKR",
+    own: "4321",
+  });
+  has("SAR\u00a040.50 purchase", { kind: "payment", amount: 40.5 });
+});
+test("a possible amount is never dropped silently", () => {
+  for (const [s, amount] of [
+    ["1,500.00 moved on your account 03-11-2026 13:40", 1500],
+    ["Amount: 750 for your account", 750],
+    ["You paid 5000 to JANE DOE on 3 Nov 2026 at 10:30", 5000],
+    ["Rupees 900 were adjusted", 900],
+    ["PKR 500 sent. New beneficiary added", 500],
+  ]) {
+    has(s, { kind: "review", amount });
+  }
+  for (const s of [
+    "Payment received on 03-11-2026 at 13:40. Ref 123456",
+    "Your card *1111 was sent on 3 Nov 2026. Call 042000000000",
+    "OTP 1234 for 5,000.00",
+    "Get 20% off when paid by card",
+    "Your balance is 9,000.00",
+  ])
+    has(s, { kind: "ignore" });
+});
 test("cash deposits are money in", () => {
   has("Deposit ATM\nAmount 900 SAR\nAccount 111*333\nOn 03/11/26 at 13:50", {
     kind: "payment",
