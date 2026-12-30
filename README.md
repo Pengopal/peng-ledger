@@ -2,7 +2,7 @@
 
 <img src="docs/images/ledger.svg" alt="Peng Ledger" width="320">
 
-**Track your net worth, investments and debts across currencies on Android. Your ledger stays on your phone.**
+**Track your net worth, spending, investments and debts across currencies on Android. Your ledger stays on your phone.**
 
 <sub><b>Built with</b></sub><br>
 [![Android](https://img.shields.io/badge/Android-237349?logo=android&logoColor=white)](https://developer.android.com)
@@ -17,20 +17,22 @@
 
 <p align="center">
   <img src="docs/images/overview.png" width="30%" alt="Net worth history and asset allocation">
-  <img src="docs/images/add.png" width="30%" alt="Choose an asset or liability">
-  <img src="docs/images/currency.png" width="30%" alt="Search by currency name or ISO code">
+  <img src="docs/images/expenses.png" width="30%" alt="Spending this month with a monthly chart and categories">
+  <img src="docs/images/category.png" width="30%" alt="Groceries by month and by shop">
 </p>
 
 ## The problem
 
-Your savings might be in rupees, your stock portfolio in dollars and your credit card balance in euros. How much do you own after subtracting what you owe? Peng Ledger converts the balances into one display currency and shows how your net worth changes over time.
+Your savings might be in rupees, your stock portfolio in dollars and your credit card balance in euros. How much do you own after subtracting what you owe? Peng Ledger converts the balances into one display currency and shows how your net worth changes over time. It also sorts your bank and cash payments into categories, so you can see where the money went.
 
 ## Features
 
 | Screen | What you can do |
 | --- | --- |
-| Summary | Tap net worth or a favorite category to see its history and projections. |
-| Explore | Browse accounts by category or currency, view archived items and build custom totals. |
+| Home | See net worth, favorites, categories and currencies on one page. Choose what appears and in which order. |
+| Expenses | See spending by month, year or any dates, by category and by shop, for all accounts and cash or only some. |
+| Subscriptions | Regular payments are found for you. Set each as monthly, every 3 months, yearly or any number of months. |
+| Reports | Save a period as a report, open it again in the app, or share it as a PDF. |
 | Portfolio | Find accounts, update dated balances and share counts, and compare investment values with average purchase costs. |
 | Bank accounts | Link your bank's text alerts, review unclear ones, see transactions and reconcile from a known balance. |
 | Markets | Recognize companies by logo, inspect price and volume charts, and set alerts. |
@@ -48,8 +50,9 @@ Peng Ledger can read bank alerts, so it declares Android's SMS permission. In so
 1. Explore the fictional portfolio, then choose **Start fresh**. Tap the profile icon and choose **Display currency**. Search by name or code.
 2. Tap **+** and choose an account type. Enter positive balances for debts. For investments, search by company or ticker, select the correct exchange and enter total units. The app verifies the listing online and fills in its price and currency. Average cost is optional under **More options**.
 3. Tap a holding to update its balance, star it or review history. Each day stores one closing balance per item. Saving again on the same date replaces that balance.
-4. Open **Explore → Markets & alerts** and tap a symbol. Switch between line and candlestick charts, select a range from one day to five years, or drag to inspect a price. MA shows 5-, 10- and 20-bar moving averages. Vol shows trading volume when available.
-5. Under **Profile**, set a passphrase and save a backup somewhere safe before changing phones or clearing app data.
+4. On **Home**, open **Watchlist & price alerts** and tap a symbol. Switch between line and candlestick charts, select a range from one day to five years, or drag to inspect a price. MA shows 5-, 10- and 20-bar moving averages. Vol shows trading volume when available.
+5. Open **Expenses** once a bank chat is linked. Payments get a category on their own. Tap any payment to change it, and the app remembers your choice for that shop. Mark large one-time costs, and transfers to yourself or family, so they stay out of normal spending. After you lower a cash balance, you can split what you spent over several categories.
+6. Under **Profile**, set a passphrase and save a backup somewhere safe before changing phones or clearing app data.
 
 ## Transfer a portfolio
 
@@ -66,6 +69,7 @@ Use **Peng Ledger CSV** for a history export from this app. Use **Restore backup
 - No account, analytics or finance server. The Android WebView stores the ledger on the phone. Uninstalling or clearing storage deletes it. No automatic cloud sync. JSON backups include cached quotes. Optional passphrase protection uses PBKDF2 and AES-GCM. There is no passphrase recovery. CSV exports are plaintext. Shared files can remain in the app cache.
 - The device contacts GitHub for updates. Yahoo Finance receives search terms and symbols. Balances and quantities stay local. This unofficial endpoint can be delayed, blocked or unavailable. Saved balances and cached quotes work offline. Metal futures track contracts rather than physical bullion.
 - SMS updates are optional. The app lists business senders, then reads only the chats you link, on the device. It saves the date, amount, type, merchant and card ending of each payment, not the message text. Banks may not text about every fee, so reconcile now and then. Plain JSON backups include these transactions.
+- Expense totals are worked out on the phone from your saved transactions, using the latest exchange rates. Categories come from shop names, so check the ones the app isn't sure about. A shared PDF is not encrypted.
 - Quotes refresh at launch and every 15 minutes while open. Alerts are evaluated at refresh time. No background trading or always-on alert service. The sample ledger uses simulated balances.
 - [ExchangeRate-API](https://www.exchangerate-api.com) provides daily rates. Conversion uses the last available rates for all dates. Historical charts combine saved balances with available daily prices. Changes include deposits and withdrawals. Gains use supplied average costs and exclude realized trades, fees, tax and dividends. Projections are hypothetical.
 - This is an independent app. The feature survey used [Sumio on Google Play](https://play.google.com/store/apps/details?id=com.fiduciaryapps.sumio) and [Sumio's website](https://www.sumio.app/). No third-party portfolio AI or cloud account is integrated.

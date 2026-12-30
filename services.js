@@ -158,3 +158,8 @@ export async function unlock(record, password) {
   );
   return [JSON.parse(new TextDecoder().decode(text)), lock];
 }
+const Pdf = registerPlugin("Pdf");
+export async function sharePdf(name, html) {
+  const { uri } = await Pdf.make({ name, html });
+  await Share.share({ title: name, url: uri });
+}

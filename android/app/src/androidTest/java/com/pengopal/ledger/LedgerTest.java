@@ -37,7 +37,7 @@ public class LedgerTest {
             expectText(scenario, "Pakistani Rupee");
             evaluate(scenario, "document.querySelector('dialog').close(); document.querySelector('.top button:last-child').click()");
             evaluate(scenario, "document.querySelector('nav button:last-child').click()");
-            expectText(scenario, "All accounts");
+            expectText(scenario, "See where your money goes");
             evaluate(scenario, "document.querySelector('header .avatar').click()");
             expectText(scenario, "Import from Sumio");
             evaluate(scenario, "document.querySelector('main > h2 + section button').click()");

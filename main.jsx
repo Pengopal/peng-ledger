@@ -4,6 +4,7 @@ import React, {
   useState as state,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
 } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,9 +12,9 @@ import { App } from "@capacitor/app";
 import {
   ChevronLeft,
   FileInput,
-  Compass,
   UserRound,
-  Notebook,
+  House,
+  ChartColumnBig,
   History,
   Archive,
   Wallet,
@@ -94,6 +95,11 @@ import seed from "./rates.json";
 import Updates from "./updates";
 import { Currency, Choose, Finder, Editor, adding } from "./entry";
 import { ask, Sheet } from "./sheet";
+import { Expenses, SpendingPage } from "./expenses";
+import { ReportPage } from "./reports";
+import EditHome from "./edit-home";
+import { arrange, reorder } from "./home";
+import { entries, forgetItem, monthOf } from "./spending";
 import { sumioImport, csvExport, csvImport, mergeLedger } from "./imports";
 import Chart from "./chart";
 import { currencyName } from "./currencies";
@@ -244,7 +250,7 @@ function Ledger({ record, save, lock, close }) {
     const picker = document.querySelector("dialog[open]");
     if (picker) return picker.close();
     if (modal) return M(modal.previous || null);
-    if (page === "Portfolio" || page === "Markets") return go("Explore");
+    if (page === "Portfolio" || page === "Markets") return go("Overview");
     if (page !== "Overview") return go("Overview");
     App.exitApp();
   };
@@ -262,6 +268,12 @@ function Ledger({ record, save, lock, close }) {
     [msg, A] = state(""),
     [offline, O] = state(""),
     [plan, J] = state([500, 6, 10]);
+  // What the Expenses page shows. It stays while moving between its pages.
+  const [view, setView] = state(() => ({
+    ...monthOf(date()),
+    ids: null,
+    once: false,
+  }));
   const latest = useRef(record),
     timer = useRef(),
     refreshing = useRef(null);
@@ -299,6 +311,10 @@ function Ledger({ record, save, lock, close }) {
     modal?.currency,
     modal?.s,
     modal?.step,
+    modal?.eid,
+    modal?.cid,
+    modal?.shop,
+    modal?.rid,
   ]);
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
@@ -315,16 +331,18 @@ function Ledger({ record, save, lock, close }) {
   }, [modal, page]);
   const units = Object.keys(rates.rates).sort();
   const today = date();
-  const fmt = (v, c = base) =>
-    hidden
-      ? "••••"
-      : c === "PKR"
-        ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) + " Rs"
-        : v.toLocaleString("en-US", {
-            style: "currency",
-            currency: c,
-            maximumFractionDigits: Math.abs(v) < 1 ? 6 : 2,
-          });
+  const money = (v, c = base) =>
+    c === "PKR"
+      ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) + " Rs"
+      : v.toLocaleString("en-US", {
+          style: "currency",
+          currency: c,
+          maximumFractionDigits: Math.abs(v) < 1 ? 6 : 2,
+        });
+  const fmt = (v, c) => (hidden ? "••••" : money(v, c));
+  // Whole numbers read better in totals.
+  const show = (v) => fmt(Math.abs(v) >= 100 ? Math.round(v) : v);
+  const spent = useMemo(() => entries(d, rates.rates), [d, rates, today]);
   const val = (x, day = today) =>
     value(x, day, demo ? {} : quotes, rates.rates, base);
   const total = (a, day = today) =>
@@ -803,6 +821,231 @@ function Ledger({ record, save, lock, close }) {
       </button>
     );
   };
+  // Home: sections in the owner's order. See home.js.
+  const homeOrder = d.home?.order,
+    // With every category in favorites already, a second list only repeats it.
+    homeHidden =
+      d.home?.hidden ||
+      (groups.length && groups.every((c) => pinned.includes(c))
+        ? ["groups"]
+        : []),
+    homeLinks = {
+      "link:assets": [
+        "Assets & liabilities",
+        <Wallet />,
+        () => go("Portfolio"),
+      ],
+      "link:markets": [
+        "Watchlist & price alerts",
+        <TrendingUp />,
+        () => go("Markets"),
+      ],
+      "link:plan": [
+        "Projections",
+        <ChartNoAxesCombined />,
+        () => open({ kind: "plan" }),
+      ],
+      "link:metric": [
+        "Custom indicator",
+        <SlidersHorizontal />,
+        () => open({ kind: "metric" }),
+      ],
+      "link:import": [
+        "Import data",
+        <FileInput />,
+        () => open({ kind: "import" }),
+      ],
+    },
+    favorites = arrange(
+      [
+        ...pinned.filter((c) => groups.includes(c)).map((c) => "cat:" + c),
+        ...fav.map((i) => "item:" + i.id),
+        ...d.metrics.map((m, i) => "metric:" + i),
+      ],
+      homeOrder,
+    ),
+    homeGroups = arrange(
+      groups.map((c) => "group:" + c),
+      homeOrder,
+    ),
+    homeKeys = arrange(
+      ["worth", "favorites", "groups", "links", "archived"],
+      homeOrder,
+    );
+  const favorite = (k) => {
+    const id = k.slice(k.indexOf(":") + 1);
+    if (k.startsWith("cat:")) return category(id);
+    if (k.startsWith("item:"))
+      return <section key={k}>{row(fav.find((i) => i.id === id))}</section>;
+    const m = d.metrics[id];
+    return (
+      <button
+        key={k}
+        className="card"
+        onClick={() => open({ kind: "metric", index: +id })}
+      >
+        {m.name}
+        <h2>{fmt(total(items.filter((i) => m.ids.includes(i.id))))}</h2>
+      </button>
+    );
+  };
+  const visible = (k) => !homeHidden.includes(k);
+  const homeParts = {
+    worth: () => (
+      <button className="card worth" onClick={() => open({ kind: "worth" })}>
+        {trend.length > 1 && (
+          <div className="spark">
+            <Chart data={trend} mini color="#c26cff" />
+          </div>
+        )}
+        <strong>Net worth</strong>
+        <h1>{figure(reading || pricing, fmt(net))}</h1>
+        <div className="sub">{moved(items, true)} today</div>
+      </button>
+    ),
+    favorites: () =>
+      favorites.some(visible) && (
+        <>
+          <div className="row">
+            <h2>Favorites</h2>
+            <button onClick={() => open({ kind: "home" })}>Edit</button>
+          </div>
+          {favorites.filter(visible).map(favorite)}
+        </>
+      ),
+    groups: () =>
+      items.length > 0 && (
+        <>
+          <h2>All categories</h2>
+          <Tabs
+            list={["Categories", "Currencies"]}
+            active={groupBy}
+            on={setGroupBy}
+          />
+          {groupBy === "Categories"
+            ? homeGroups.filter(visible).map((k) => category(k.slice(6)))
+            : unique(items.map((i) => i.cur)).map((c) => {
+                const group = items.filter((i) => i.cur === c);
+                return (
+                  <button
+                    className="card"
+                    key={c}
+                    onClick={() => open({ kind: "group", currency: c })}
+                  >
+                    <strong>
+                      {c} · {currencyName(c)}
+                    </strong>
+                    <h2>{fmt(total(group))}</h2>
+                    {bar(group)}
+                  </button>
+                );
+              })}
+        </>
+      ),
+    links: () => {
+      const list = arrange(Object.keys(homeLinks), homeOrder).filter(visible);
+      return (
+        list.length > 0 && (
+          <section>
+            {list.map((k) => {
+              const [name, icon, on] = homeLinks[k];
+              return (
+                <button key={k} className="entry" onClick={on}>
+                  {icon}
+                  {name}
+                  <ChevronRight />
+                </button>
+              );
+            })}
+          </section>
+        )
+      );
+    },
+    archived: () =>
+      archived.length > 0 && (
+        <>
+          <h2>Archived</h2>
+          <section>{archived.map(row)}</section>
+        </>
+      ),
+  };
+  const saveHome = (part) =>
+    change((d) => ({
+      ...d,
+      home: {
+        order: d.home?.order || [],
+        hidden: d.home?.hidden || homeHidden,
+        ...part,
+      },
+    }));
+  /** Everything Edit Home lists. Favorites that are off come after the rest. */
+  function homeSections() {
+    const all = [
+        ...groups.map((c) => ({
+          key: "cat:" + c,
+          name: c,
+          note: "Category",
+          shown: pinned.includes(c),
+          flip: () =>
+            update({
+              pinnedCats: pinned.includes(c)
+                ? pinned.filter((v) => v !== c)
+                : [...pinned, c],
+            }),
+        })),
+        ...items.map((i) => ({
+          key: "item:" + i.id,
+          name: i.name,
+          note: i.cat,
+          shown: !!i.pin,
+          flip: () =>
+            change((d) => ({
+              ...d,
+              items: d.items.map((y) =>
+                y.id === i.id ? { ...y, pin: !y.pin } : y,
+              ),
+            })),
+        })),
+        ...d.metrics.map((m, i) => ({
+          key: "metric:" + i,
+          name: m.name,
+          note: "Custom indicator",
+          shown: visible("metric:" + i),
+        })),
+      ],
+      on = arrange(
+        all.filter((v) => v.shown).map((v) => v.key),
+        homeOrder,
+      ),
+      lists = {
+        favorites: [
+          ...on.map((k) => all.find((v) => v.key === k)),
+          ...all.filter((v) => !v.shown),
+        ],
+        groups: homeGroups.map((key) => ({
+          key,
+          name: key.slice(6),
+          shown: visible(key),
+        })),
+        links: arrange(Object.keys(homeLinks), homeOrder).map((key) => ({
+          key,
+          name: homeLinks[key][0],
+          shown: visible(key),
+        })),
+      };
+    return homeKeys.map((key) => ({
+      key,
+      name: {
+        worth: "Net worth",
+        favorites: "Favorites",
+        groups: "All categories",
+        links: "More",
+        archived: "Archived accounts",
+      }[key],
+      shown: visible(key),
+      items: lists[key],
+    }));
+  }
   const x = d.items.find((x) => x.id === modal?.id),
     s = modal?.s,
     r = quotes[s];
@@ -824,6 +1067,14 @@ function Ledger({ record, save, lock, close }) {
     fmt,
     toast,
     refresh: refreshAll,
+    money,
+    show,
+    spent,
+    view,
+    setView,
+    today,
+    rate: rates.rates[base],
+    usd: (v) => show(v * rates.rates[base]),
   };
   const points =
       ["worth", "group", "detail"].includes(modal?.kind) &&
@@ -867,7 +1118,7 @@ function Ledger({ record, save, lock, close }) {
       }))
     )
       return;
-    change((d) => deleteItem(d, x.id));
+    change((d) => deleteItem(forgetItem(d, x.id), x.id));
     M(byCat(x.cat).some((i) => i !== x) ? origin("group") : null);
     toast(x.name + " deleted");
   };
@@ -967,7 +1218,24 @@ function Ledger({ record, save, lock, close }) {
       change((d) =>
         setKnown(d, item.id, item.log.find((l) => l.day === today).p),
       );
-    M(origin("group", "detail"));
+    const next = latest.current.d,
+      old = new Set(x?.log),
+      day = item.log.find((l) => !old.has(l))?.day,
+      eid = "cash:" + item.id + "|" + day,
+      cash =
+        x &&
+        entries(next, rates.rates).find((e) => e.id === eid || e.split === eid);
+    // Cash went down: offer to say what it was spent on.
+    M(
+      cash
+        ? {
+            kind: "x-split",
+            eid,
+            asked: true,
+            previous: origin("group", "detail"),
+          }
+        : origin("group", "detail"),
+    );
     toast("Balance saved");
   }
   function planControls() {
@@ -1042,14 +1310,14 @@ function Ledger({ record, save, lock, close }) {
   return (
     <main>
       <header>
-        {!["Overview", "Explore"].includes(page) && (
+        {!["Overview", "Expenses"].includes(page) && (
           <button aria-label="Back" onClick={back}>
             <ChevronLeft />
           </button>
         )}
         <h1>
           {page === "Overview"
-            ? "Summary"
+            ? "Home"
             : page === "Settings"
               ? "Profile"
               : page}
@@ -1113,112 +1381,18 @@ function Ledger({ record, save, lock, close }) {
                 </button>
               </section>
             ))}
-          <div className="row">
-            <h2>Favorites</h2>
-            <button onClick={() => open({ kind: "favorites" })}>Edit</button>
-          </div>
-          <button
-            className="card worth"
-            onClick={() => open({ kind: "worth" })}
-          >
-            {trend.length > 1 && (
-              <div className="spark">
-                <Chart data={trend} mini color="#c26cff" />
-              </div>
-            )}
-            <strong>Net worth</strong>
-            <h1>{figure(reading || pricing, fmt(net))}</h1>
-            <div className="sub">{moved(items, true)} today</div>
+          {homeKeys
+            .filter((k) => !homeHidden.includes(k))
+            .map((k) => (
+              <React.Fragment key={k}>{homeParts[k]()}</React.Fragment>
+            ))}
+          {!items.length && empty}
+          <button className="add" onClick={() => open({ kind: "home" })}>
+            <SlidersHorizontal /> Edit Home
           </button>
-          {pinned.filter((c) => groups.includes(c)).map(category)}
-          {fav.map((i) => (
-            <section key={i.id}>{row(i)}</section>
-          ))}
-          {d.metrics.map((m, index) => (
-            <button
-              key={index}
-              className="card"
-              onClick={() => open({ kind: "metric", index })}
-            >
-              {m.name}
-              <h2>{fmt(total(items.filter((i) => m.ids.includes(i.id))))}</h2>
-            </button>
-          ))}
-          {!items.length && empty}
-          <section>
-            <button className="entry" onClick={() => go("Portfolio")}>
-              <Wallet />
-              Assets & liabilities
-              <ChevronRight />
-            </button>
-            <button className="entry" onClick={() => go("Markets")}>
-              <TrendingUp />
-              Watchlist
-              <ChevronRight />
-            </button>
-            <button className="entry" onClick={() => open({ kind: "import" })}>
-              <FileInput /> Import data
-              <ChevronRight />
-            </button>
-          </section>
         </>
       )}
-      {page === "Explore" && (
-        <>
-          <section>
-            <button className="entry" onClick={() => go("Portfolio")}>
-              <Wallet />
-              All accounts
-              <ChevronRight />
-            </button>
-            <button className="entry" onClick={() => go("Markets")}>
-              <TrendingUp />
-              Markets & alerts
-              <ChevronRight />
-            </button>
-            <button className="entry" onClick={() => open({ kind: "plan" })}>
-              <ChartNoAxesCombined />
-              Projections
-              <ChevronRight />
-            </button>
-            <button className="entry" onClick={() => open({ kind: "metric" })}>
-              <SlidersHorizontal />
-              Custom indicator
-              <ChevronRight />
-            </button>
-          </section>
-          <Tabs
-            list={["Categories", "Currencies"]}
-            active={groupBy}
-            on={setGroupBy}
-          />
-          {groupBy === "Categories"
-            ? groups.map(category)
-            : unique(items.map((i) => i.cur)).map((c) => {
-                const group = items.filter((i) => i.cur === c);
-                return (
-                  <button
-                    className="card"
-                    key={c}
-                    onClick={() => open({ kind: "group", currency: c })}
-                  >
-                    <strong>
-                      {c} · {currencyName(c)}
-                    </strong>
-                    <h2>{fmt(total(group))}</h2>
-                    {bar(group)}
-                  </button>
-                );
-              })}
-          {!items.length && empty}
-          {archived.length > 0 && (
-            <>
-              <h2>Archived</h2>
-              <section>{archived.map(row)}</section>
-            </>
-          )}
-        </>
-      )}
+      {page === "Expenses" && <Expenses ctx={ctx} />}
       {page === "Portfolio" && (
         <>
           <Tabs
@@ -1435,11 +1609,13 @@ function Ledger({ record, save, lock, close }) {
       )}
       <nav>
         <button
-          className={page === "Overview" ? "current" : ""}
+          className={
+            ["Overview", "Portfolio", "Markets"].includes(page) ? "current" : ""
+          }
           onClick={() => go("Overview")}
         >
-          <Notebook />
-          Summary
+          <House />
+          Home
         </button>
         <button
           className="plus"
@@ -1449,13 +1625,11 @@ function Ledger({ record, save, lock, close }) {
           <Plus />
         </button>
         <button
-          className={
-            ["Explore", "Portfolio", "Markets"].includes(page) ? "current" : ""
-          }
-          onClick={() => go("Explore")}
+          className={page === "Expenses" ? "current" : ""}
+          onClick={() => go("Expenses")}
         >
-          <Compass />
-          Explore
+          <ChartColumnBig />
+          Expenses
         </button>
       </nav>
       {modal && (
@@ -1588,50 +1762,26 @@ function Ledger({ record, save, lock, close }) {
                 </button>
               </>
             )}
-            {modal.kind === "favorites" && (
+            {modal.kind === "home" && (
+              <EditHome
+                sections={homeSections()}
+                save={(keys) => saveHome({ order: reorder(homeOrder, keys) })}
+                toggle={(v) =>
+                  v.flip
+                    ? v.flip()
+                    : saveHome({
+                        hidden: visible(v.key)
+                          ? [...homeHidden, v.key]
+                          : homeHidden.filter((k) => k !== v.key),
+                      })
+                }
+                reset={() => saveHome({ order: [], hidden: [] })}
+              />
+            )}
+            {modal.kind.startsWith("x-") && (
               <>
-                <h2>Edit favorites</h2>
-                <h4>Categories</h4>
-                <section>
-                  {groups.map((c) => (
-                    <button
-                      key={c}
-                      className="entry"
-                      onClick={() =>
-                        update({
-                          pinnedCats: pinned.includes(c)
-                            ? pinned.filter((v) => v !== c)
-                            : [...pinned, c],
-                        })
-                      }
-                    >
-                      {c}
-                      <Star fill={pinned.includes(c) ? "#ffbb43" : "none"} />
-                    </button>
-                  ))}
-                </section>
-                <h4>Accounts</h4>
-                <section>
-                  {items.map((i) => (
-                    <button
-                      key={i.id}
-                      className="entry"
-                      onClick={() =>
-                        update({
-                          items: d.items.map((y) =>
-                            y === i ? { ...i, pin: !i.pin } : y,
-                          ),
-                        })
-                      }
-                    >
-                      {i.name}
-                      <Star fill={i.pin ? "#ffbb43" : "none"} />
-                    </button>
-                  ))}
-                </section>
-                <button onClick={() => open({ kind: "metric" })}>
-                  Create custom indicator
-                </button>
+                <SpendingPage modal={modal} ctx={ctx} />
+                <ReportPage modal={modal} ctx={ctx} />
               </>
             )}
             {["worth", "group", "detail"].includes(modal.kind) && (
@@ -1723,8 +1873,8 @@ function Ledger({ record, save, lock, close }) {
                         : "Add balance"}
                     </button>
                     {!modal.currency && (
-                      <button onClick={() => open({ kind: "favorites" })}>
-                        Edit favorites
+                      <button onClick={() => open({ kind: "home" })}>
+                        Edit Home
                       </button>
                     )}
                   </>
@@ -1943,8 +2093,16 @@ function Ledger({ record, save, lock, close }) {
                         }))
                       )
                         return;
+                      // Later indicators move up, so their saved places go.
+                      const keep = (k) => !k.startsWith("metric:");
                       update({
                         metrics: d.metrics.filter((_, i) => i !== modal.index),
+                        ...(d.home && {
+                          home: {
+                            order: d.home.order.filter(keep),
+                            hidden: d.home.hidden.filter(keep),
+                          },
+                        }),
                       });
                       M(null);
                     }}
