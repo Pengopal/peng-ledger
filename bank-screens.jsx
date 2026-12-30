@@ -13,10 +13,13 @@ import {
   Scale,
   Undo2,
   X,
+  PenLine,
+  Tag,
 } from "lucide-react";
 import { Sms } from "./services";
 import { parseSms } from "./sms.js";
 import { position } from "./ledger.js";
+import { chooseTx, nameOf } from "./spending.js";
 import { ask } from "./sheet";
 import {
   addManual,
@@ -801,7 +804,7 @@ export function AddTransaction({ x, ctx }) {
 }
 
 export function Transactions({ x, ctx }) {
-  const { d, change, fmt, open, toast } = ctx,
+  const { d, change, fmt, open, toast, spent } = ctx,
     [shown, setShown] = useState(60),
     [picked, setPicked] = useState(null);
   const list = txOf(d, x.id).sort((a, b) => b.at - a.at),
@@ -830,6 +833,17 @@ export function Transactions({ x, ctx }) {
       return;
     change((d) => removeTx(d, x.id, t.id));
     toast("Transaction deleted");
+  };
+  const edit = async (t) => {
+    const next = await ask({
+      title: "Rename transaction",
+      text: "Leave it empty to use the bank's name. You can change it again any time.",
+      input: nameOf(d, t),
+      optional: true,
+      action: "Save",
+    });
+    if (next !== false)
+      change((d) => chooseTx(d, t.id, { name: next || undefined }));
   };
   let day;
   return (
@@ -885,9 +899,9 @@ export function Transactions({ x, ctx }) {
                 onClick={() => setPicked(picked === t.id ? null : t.id)}
               >
                 <div className="grow">
-                  {t.who || t.type}
+                  {nameOf(d, t) || t.type}
                   <small>
-                    {t.who ? t.type + " · " : ""}
+                    {nameOf(d, t) ? t.type + " · " : ""}
                     {when(t.at).slice(-5)}
                     {t.man ? " · Added by you" : ""}
                     {t.own ? " · Own transfer" : ""}
@@ -906,7 +920,24 @@ export function Transactions({ x, ctx }) {
                     {when(t.at)}
                     {t.end ? " · Ending " + t.end : ""}
                     {t.ref ? " · ID " + t.ref : ""}
+                    {t.who && t.who !== nameOf(d, t)
+                      ? " · Bank text: " + t.who
+                      : ""}
                   </p>
+                  <button className="entry" onClick={() => edit(t)}>
+                    <PenLine />
+                    <span className="grow">Rename</span>
+                  </button>
+                  {spent.some((e) => e.id === t.id || e.of === t.id) && (
+                    <button
+                      className="entry"
+                      onClick={() => open({ kind: "x-pay", eid: t.id })}
+                    >
+                      <Tag />
+                      Category and details
+                      <ChevronRight />
+                    </button>
+                  )}
                   <label className="entry">
                     <ArrowLeftRight />
                     Between my own accounts
@@ -918,7 +949,7 @@ export function Transactions({ x, ctx }) {
                   </label>
                   <button className="entry neg" onClick={() => remove(t)}>
                     <Trash2 />
-                    Delete transaction
+                    <span className="grow">Delete transaction</span>
                   </button>
                 </>
               )}

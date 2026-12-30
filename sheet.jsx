@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 let show;
 /**
  * A pop-up over the page. Resolves to false when dismissed, otherwise to true,
- * the text for `input`, or `{ from, to }` for `dates`.
+ * the text for `input`, or `{ from, to }` for `dates`. With `check`, a switch
+ * under the text, it is `{ text, check }`.
  */
 export const ask = (question) =>
   new Promise((done) => show({ ...question, done }));
@@ -27,9 +28,11 @@ export function Sheet() {
     answer.current = q.dates
       ? // Either order works.
         { from: from < to ? from : to, to: from < to ? to : from }
-      : q.input != null
-        ? data.get("text").trim()
-        : true;
+      : q.check
+        ? { text: data.get("text").trim(), check: data.has("check") }
+        : q.input != null
+          ? data.get("text").trim()
+          : true;
     ref.current.close();
   }
   return (
@@ -56,6 +59,12 @@ export function Sheet() {
             autoComplete="off"
             defaultValue={q.input}
           />
+        )}
+        {q.check && !q.check.hidden && (
+          <label className="entry">
+            {q.check.label}
+            <input type="checkbox" name="check" defaultChecked={q.check.on} />
+          </label>
         )}
         {q.dates && (
           <div className="answers">

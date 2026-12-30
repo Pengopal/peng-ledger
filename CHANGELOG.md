@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0
+
+- Swipe the month chart left and right and tap any month. Tap the month's name to jump to one from a list, and swipe the year chart to change the year.
+- 29 new categories, including banking, business, furniture, appliances, electronics, events and rent. Rename any category, change its icon and color, or search for one.
+- Choose a category for all payments from a shop or only for one payment. Split one payment over several categories.
+- Untick categories or single payments in a report and its total follows. Tick them again to bring them back. The PDF lists what was left out.
+- Untick categories on the Expenses page, or leave a single payment out of every total.
+- Rename any payment as often as you like, for that payment or for every payment from the shop. New names also appear on account pages.
+- Search payments by shop, category or amount.
+- Some shops move to a new category on their own, such as electricity and taxis. Categories you chose stay.
+
 ## 1.4.0
 
 - New Expenses page: what you spent by month, year or any dates, by category and by shop, for all accounts and cash or only the ones you choose.

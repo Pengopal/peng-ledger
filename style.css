@@ -1259,3 +1259,85 @@ input[role="switch"]:checked::after {
 .choice > svg:first-child {
   margin-left: 0;
 }
+
+/* The month chart scrolls sideways, six months at a time. */
+.months.roll {
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.months.roll::-webkit-scrollbar {
+  display: none;
+}
+.months.roll button {
+  /* A little more than six, so the edge shows there is more. */
+  flex: 0 0 calc((100% - 48px) / 6.4);
+  scroll-snap-align: start;
+}
+.months span {
+  transition: height 0.2s;
+}
+.period .when {
+  width: auto;
+  flex: 1;
+  color: var(--ink);
+  font-size: 17px;
+}
+.period .now {
+  width: auto;
+  font-size: 13px;
+}
+.when-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.when-grid button {
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 0;
+  color: var(--ink);
+  border-radius: 12px;
+}
+.when-grid [aria-pressed="true"] {
+  background: #16436d;
+}
+.ticked {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ticked:not(:first-child) {
+  border-top: 1px solid var(--line);
+}
+.ticked .entry {
+  border-top: 0;
+}
+.ticked input,
+.nested .entry input {
+  margin: 0;
+  flex: none;
+}
+.nested .entry + .entry {
+  border-top: 1px solid var(--line);
+}
+.off > :not(input) {
+  opacity: 0.5;
+}
+input.find {
+  margin: 10px 0;
+}
+.cat-icon.plus {
+  width: 44px;
+  height: 44px;
+  background: #2b2b31;
+}
+@media (prefers-reduced-motion: reduce) {
+  .months span {
+    transition: none;
+  }
+}
+.entry > b + svg:last-child {
+  margin-left: 0;
+}

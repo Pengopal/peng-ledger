@@ -18,7 +18,7 @@
 <p align="center">
   <img src="docs/images/overview.png" width="30%" alt="Net worth history and asset allocation">
   <img src="docs/images/expenses.png" width="30%" alt="Spending this month with a monthly chart and categories">
-  <img src="docs/images/category.png" width="30%" alt="Groceries by month and by shop">
+  <img src="docs/images/report.png" width="30%" alt="A saved report with one category left out of the total">
 </p>
 
 ## The problem
@@ -30,9 +30,9 @@ Your savings might be in rupees, your stock portfolio in dollars and your credit
 | Screen | What you can do |
 | --- | --- |
 | Home | See net worth, favorites, categories and currencies on one page. Choose what appears and in which order. |
-| Expenses | See spending by month, year or any dates, by category and by shop, for all accounts and cash or only some. |
+| Expenses | Swipe through months, or choose a year or any dates. See spending by category and by shop, for all accounts and cash or only some, and search every payment. |
 | Subscriptions | Regular payments are found for you. Set each as monthly, every 3 months, yearly or any number of months. |
-| Reports | Save a period as a report, open it again in the app, or share it as a PDF. |
+| Reports | Save a period as a report, untick categories or payments to leave them out, or share it as a PDF. |
 | Portfolio | Find accounts, update dated balances and share counts, and compare investment values with average purchase costs. |
 | Bank accounts | Link your bank's text alerts, review unclear ones, see transactions and reconcile from a known balance. |
 | Markets | Recognize companies by logo, inspect price and volume charts, and set alerts. |
@@ -51,7 +51,7 @@ Peng Ledger can read bank alerts, so it declares Android's SMS permission. In so
 2. Tap **+** and choose an account type. Enter positive balances for debts. For investments, search by company or ticker, select the correct exchange and enter total units. The app verifies the listing online and fills in its price and currency. Average cost is optional under **More options**.
 3. Tap a holding to update its balance, star it or review history. Each day stores one closing balance per item. Saving again on the same date replaces that balance.
 4. On **Home**, open **Watchlist & price alerts** and tap a symbol. Switch between line and candlestick charts, select a range from one day to five years, or drag to inspect a price. MA shows 5-, 10- and 20-bar moving averages. Vol shows trading volume when available.
-5. Open **Expenses** once a bank chat is linked. Payments get a category on their own. Tap any payment to change it, and the app remembers your choice for that shop. Mark large one-time costs, and transfers to yourself or family, so they stay out of normal spending. After you lower a cash balance, you can split what you spent over several categories.
+5. Open **Expenses** once a bank chat is linked. Payments get a category on their own. Tap any payment to change it, for every payment from that shop or only that one, or split it over several categories. Mark large one-time costs, and transfers to yourself or family, so they stay out of normal spending. After you lower a cash balance, you can split what you spent over several categories.
 6. Under **Profile**, set a passphrase and save a backup somewhere safe before changing phones or clearing app data.
 
 ## Transfer a portfolio

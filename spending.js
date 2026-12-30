@@ -1,7 +1,7 @@
 // Works out what was spent, from saved transactions and cash balances.
 // Everything here is calculated when shown; only the owner's choices are saved.
 import { dayOf } from "./bank.js";
-import { isName, tidy } from "./categories.js";
+import { isBuiltIn, isName, tidy } from "./categories.js";
 import { addMonths, subscriptions } from "./subscriptions.js";
 
 const DAY = 86400000;
@@ -31,6 +31,11 @@ const shopOf = (d, who) => {
     into = shop.key && money(d).shops?.[shop.key]?.into;
   return into ? { ...shop, key: into, joined: true } : shop;
 };
+/** The name the owner gave a transaction or its shop, or the bank's text. */
+export const nameOf = (d, t) =>
+  money(d).tx?.[t.id]?.name ||
+  money(d).shops?.[shopOf(d, t.who).key]?.name ||
+  t.who;
 const isMe = (d, shop) =>
   !!shop.person && (money(d).names || []).some((n) => isName(shop.person, n));
 
@@ -138,17 +143,24 @@ export function entries(d, rates) {
     today = dayOf(Date.now()),
     out = [];
   const make = (e) => {
-    const pick = chosen[e.id] || {},
+    // Parts of one bank payment share its name and switches, not its category.
+    const pick = e.part
+        ? { ...chosen[e.of], cat: undefined, kind: undefined }
+        : chosen[e.id] || {},
       shop = shops[e.shop] || {};
     out.push({
       cat: "",
-      once: false,
       ...e,
       kind: pick.kind || e.kind,
       cat: pick.cat ?? e.cat ?? "",
       once: pick.once ?? e.once ?? false,
-      name: pick.name || (e.shop && shop.name) || e.name,
-      label: pick.name || "",
+      name: e.note || pick.name || (e.shop && shop.name) || e.name,
+      label: e.note || pick.name || "",
+      // The shop's own name, whatever this payment is called.
+      shopName: (e.shop && shop.name) || e.name,
+      // Chosen for this payment only, so its shop's category does not apply.
+      alone: pick.cat != null || !!pick.kind,
+      left: !!(pick.out ?? e.out),
       day: dayOf(e.at),
     });
   };
@@ -167,6 +179,36 @@ export function entries(d, rates) {
     }
     return { shop: shop.key, kind, cat, name: shop.name };
   };
+  /** Adds a payment, or one entry for each category it was split over. */
+  const pay = (e, id, t) => {
+    const parts = splits[t.id] || [],
+      used = add(parts.map((p) => p.amount)),
+      whole = { amount: e.amount, usd: e.usd },
+      share = (v) => ({
+        amount: e.refund ? -v : v,
+        usd: (e.usd * v) / t.amount,
+      });
+    if (
+      !parts.length ||
+      used > t.amount + 0.005 ||
+      (chosen[t.id]?.kind || e.kind) !== "spend"
+    )
+      return make(e);
+    const base = { ...e, of: id, whole, main: chosen[t.id]?.cat ?? e.cat };
+    parts.forEach((p, n) =>
+      make({
+        ...base,
+        ...share(p.amount),
+        id: id + "#" + n,
+        part: n + 1,
+        note: p.note,
+        cat: p.cat === "skip" ? "" : p.cat,
+        kind: p.cat === "skip" ? "skip" : "spend",
+      }),
+    );
+    const rest = round(t.amount - used);
+    if (rest > 0) make({ ...base, ...share(rest) });
+  };
   const cashFor = new Map();
   for (const t of list) {
     const usd = t.value / rates[items.get(t.item).cur],
@@ -184,7 +226,7 @@ export function entries(d, rates) {
         same = paid && judge(paid),
         choice = paid && chosen[paid.id],
         own = judge(t);
-      make({
+      const e = {
         ...base,
         ...own,
         // An unnamed refund takes the name and category of its payment.
@@ -192,12 +234,15 @@ export function entries(d, rates) {
         ...(choice?.cat != null && { cat: choice.cat }),
         ...(choice?.kind && { kind: choice.kind }),
         once: choice?.once,
+        out: choice?.out,
         name: own.name || same?.name || "Refund",
         amount: -t.amount,
         usd: -usd,
         refund: true,
         for: paid?.id,
-      });
+      };
+      if (paid) pay(e, t.id, paid);
+      else make(e);
     } else if (t.dir < 0) {
       if (isWithdrawal(t)) {
         // The cash counts when a later cash balance shows it was spent.
@@ -212,7 +257,11 @@ export function entries(d, rates) {
           kind: purse ? "cash" : "spend",
           cat: "cash",
         });
-      } else make({ ...base, ...judge(t), refunded: false });
+      } else {
+        const e = { ...base, ...judge(t), refunded: false };
+        if (t.type === "Fee" && e.kind === "spend") e.cat ||= "banking";
+        pay(e, t.id, t);
+      }
     } else if (shops[shopOf(d, t.who).key]?.kind === "family")
       // Shown beside family payments; it was never spending.
       make({
@@ -224,7 +273,7 @@ export function entries(d, rates) {
       });
   }
   const gone = new Set([...back.values()].map((p) => p.id));
-  for (const e of out) if (gone.has(e.id)) e.refunded = true;
+  for (const e of out) if (gone.has(e.of || e.id)) e.refunded = true;
 
   for (const item of d.items.filter((i) => isCash(i) || byHand(i))) {
     const cash = isCash(item),
@@ -291,11 +340,12 @@ export function entries(d, rates) {
             ...base,
             id: id + "#" + n,
             split: id,
+            note: p.note,
             amount: p.amount,
             usd: p.amount / rate,
             cat: p.cat === "skip" ? "" : p.cat,
             kind: p.cat === "skip" ? "skip" : "spend",
-            name: p.note || "Cash",
+            name: "Cash",
             cash: spent,
           }),
         );
@@ -390,9 +440,39 @@ const group = (list, key) => {
   for (const e of list) m.set(key(e), [...(m.get(key(e)) || []), e]);
   return m;
 };
-/** Counted in the main total, unless one-time costs are left out. */
-export const counts = (view) => (e) =>
+/** Spending these settings could count, before anything is left out. */
+export const eligible = (view) => (e) =>
   e.kind === "spend" && (view.once || !e.once);
+/** One payment left out, on its own page or in this report. */
+export const isLeft = (view) => (e) =>
+  e.left ||
+  !!view.off?.pays?.some((id) => id === e.id || (e.for && id === e.for));
+/** Counted in the main total. */
+export const counts = (view) => {
+  const ok = eligible(view),
+    left = isLeft(view);
+  return (e) => ok(e) && !left(e) && !view.off?.cats?.includes(e.cat);
+};
+/** Parts of one payment count as one. */
+const number = (a) =>
+  new Set(a.filter((e) => !e.refund).map((e) => e.of || e.id)).size;
+/** Every month with records, for the chart that scrolls. At least six. */
+export function monthly(list, view, today, rate, since = today) {
+  const total = new Map(),
+    ok = counts(view),
+    late = monthOf(view.from > today ? view.from : today).from;
+  for (const e of list)
+    if (ok(e) && (!view.ids || view.ids.includes(e.item)))
+      total.set(e.day.slice(0, 7), (total.get(e.day.slice(0, 7)) || 0) + e.usd);
+  let from = [since, view.from, addMonths(late, -5)].sort()[0].slice(0, 7);
+  const out = [];
+  for (let day = from + "-01"; day <= late; day = addMonths(day, 1))
+    out.push({
+      from: day,
+      total: round((total.get(day.slice(0, 7)) || 0) * rate),
+    });
+  return out;
+}
 export const inside =
   ({ from, to, ids }) =>
   (e) =>
@@ -407,21 +487,33 @@ export function shopsOf(list) {
   ]
     .map(([key, a]) => ({
       key,
-      name: a[0].name === a[0].label ? tidy(a[0].t?.who || "").name : a[0].name,
-      cat: a[0].cat,
+      name: a[0].shopName,
+      cat: (a.find((e) => !e.alone && !e.part) || a[0]).cat,
       usd: sum(a),
-      n: a.filter((e) => !e.refund).length,
+      n: number(a),
     }))
     .sort((a, b) => b.usd - a.usd);
 }
 /**
  * Everything a page or a saved report shows, in the display currency.
- * `view` is a period with `ids` (accounts, or null for all) and `once`.
+ * `view` is a period with `ids` (accounts, or null for all), `once`, and
+ * `off`: the categories and payments left out of the total.
  */
 export function figures(d, list, view, today, rate) {
   const use = list.filter((e) => !view.ids || view.ids.includes(e.item)),
     mine = use.filter(inside(view)),
     counted = mine.filter(counts(view)),
+    could = mine.filter(eligible(view)),
+    left = isLeft(view),
+    byCat = (list) =>
+      [...group(list, (e) => e.cat)]
+        .map(([id, a]) => ({
+          id,
+          total: v(sum(a)),
+          n: number(a),
+          cash: a.every((e) => e.cash),
+        }))
+        .sort((a, b) => b.total - a.total),
     v = (usd) => round(usd * rate),
     total = (span) => v(sum(use.filter(inside(span)).filter(counts(view)))),
     before = previous(view, today),
@@ -442,7 +534,7 @@ export function figures(d, list, view, today, rate) {
     subs = subscriptions(d, use, today).filter((s) => !s.ended && s.every);
   return {
     total: v(sum(counted)),
-    n: counted.filter((e) => !e.refund).length,
+    n: number(counted),
     before: comparable ? total(before) : null,
     part: !!before.part,
     months: monthsFor(view)
@@ -462,21 +554,23 @@ export function figures(d, list, view, today, rate) {
             : m,
         ),
       })),
-    cats: [...group(counted, (e) => e.cat)]
-      .map(([id, a]) => ({
-        id,
-        total: v(sum(a)),
-        n: a.filter((e) => !e.refund).length,
-        cash: a.every((e) => e.cash),
-      }))
-      .sort((a, b) => b.total - a.total),
+    cats: byCat(counted),
+    // Unticked categories, and single payments left out.
+    off: byCat(
+      could.filter((e) => !left(e) && view.off?.cats?.includes(e.cat)),
+    ),
+    left: could.filter(left).map(brief),
     shops: shopsOf(counted)
       .filter((s) => s.usd > 0)
       .slice(0, 12)
       .map((s) => ({ ...s, usd: undefined, total: v(s.usd) })),
-    once: mine.filter((e) => e.kind === "spend" && e.once).map(brief),
+    once: mine
+      .filter((e) => e.kind === "spend" && e.once && !left(e))
+      .map(brief),
     largest: counted
-      .filter((e) => !e.refund && !e.refunded && (!e.cash || e.split))
+      .filter(
+        (e) => !e.refund && !e.refunded && (!e.cash || e.split) && e.usd > 0,
+      )
       .sort((a, b) => b.usd - a.usd)
       .slice(0, 10)
       .map(brief),
@@ -552,6 +646,33 @@ export const setSplit = (d, id, parts) =>
       ? { ...money(d).splits, [id]: parts }
       : without(money(d).splits, id),
   });
+/**
+ * Names one payment, or every payment from its shop. An empty name goes back
+ * to the bank's. A part of a split keeps its name as the note of that part.
+ */
+export function rename(d, e, name, all) {
+  const split = e.split || (e.part && e.of);
+  if (split && !all && (e.part || e.id.includes("#"))) {
+    const n = +e.id.split("#").pop();
+    return setSplit(
+      d,
+      e.for || split,
+      money(d).splits[e.for || split].map((p, i) =>
+        i === n ? { ...p, note: name } : p,
+      ),
+    );
+  }
+  const one = chooseTx(d, e.of || e.id, {
+    name: all ? undefined : name || undefined,
+  });
+  return all ? chooseShop(one, e.shop, { name: name || undefined }) : one;
+}
+/** Every payment from a shop follows the shop's category again. */
+export const followShop = (d, list) =>
+  list.reduce(
+    (d, e) => chooseTx(d, e.of || e.id, { cat: undefined, kind: undefined }),
+    d,
+  );
 /** Joins one shop into another, with everything chosen for the second. */
 export function joinShop(d, key, into) {
   const shops = { ...money(d).shops };
@@ -560,6 +681,9 @@ export function joinShop(d, key, into) {
   return set(d, { shops: { ...shops, [key]: { into } } });
 }
 export function deleteCategory(d, id) {
+  // An edited built-in one goes back to how it was, and keeps its payments.
+  if (isBuiltIn(id))
+    return set(d, { cats: money(d).cats.filter((c) => c.id !== id) });
   const clean = (o) =>
     Object.fromEntries(
       Object.entries(o || {}).map(([k, v]) => [
