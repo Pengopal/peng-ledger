@@ -33,14 +33,19 @@ export function guess(list) {
  */
 export function subscriptions(d, list, today, also) {
   const saved = d.money?.subs || [],
-    pays = list.filter(
+    all = list.filter(
       (e) =>
         e.kind === "spend" && e.shop && !e.refund && !e.refunded && e.usd > 0,
     ),
+    seen = new Set(),
+    // A payment split over categories repeats with its full price.
+    pays = all
+      .filter((e) => !e.of || (!seen.has(e.of) && seen.add(e.of)))
+      .map((e) => ({ ...e, ...e.whole })),
     shops = new Set([
       ...(also ? [also] : []),
       ...saved.map((s) => s.shop),
-      ...pays.filter((e) => e.cat === "subs").map((e) => e.shop),
+      ...all.filter((e) => e.cat === "subs").map((e) => e.shop),
     ]),
     found = [];
   for (const shop of shops) {
@@ -73,7 +78,7 @@ export function subscriptions(d, list, today, also) {
         prior = list[1];
       found.push({
         ...plan,
-        name: plan.name || last?.name || shop,
+        name: plan.name || last?.shopName || shop,
         saved: own.length > 0,
         every,
         hint,

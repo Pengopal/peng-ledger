@@ -1,16 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isName, tidy } from "./categories.js";
+import {
+  CATEGORIES,
+  categoriesOf,
+  categoryOf,
+  isName,
+  tidy,
+} from "./categories.js";
 import {
   chooseShop,
   chooseTx,
-  counts,
+  deleteCategory,
   entries,
   figures,
   forgetItem,
   monthOf,
+  monthly,
+  nameOf,
   needsAnswer,
   previous,
+  rename,
   setSplit,
   sort,
   step,
@@ -376,4 +385,99 @@ test("bars for chosen dates add up to the total", () => {
     f.months.map((m) => m.total),
     [200, 300],
   );
+});
+
+test("categories and payments can be left out and put back", () => {
+  const a = tx("2026-03-02", "pkr", -100, "EXAMPLE MART"),
+    b = tx("2026-03-03", "pkr", -200, "EXAMPLE CAFE"),
+    c = tx("2026-03-04", "pkr", -300, "EXAMPLE CAFE"),
+    back = tx("2026-03-05", "pkr", 300, "EXAMPLE CAFE", { type: "Refund" });
+  let d = ledger([a, b, c]);
+  const off = (off) => report(d, { ...march, off });
+  assert.equal(off(null).total, 600);
+  const f = off({ cats: ["eating"] });
+  assert.deepEqual(
+    [f.total, f.off[0].id, f.off[0].total],
+    [100, "eating", 500],
+  );
+  assert.equal(off({ cats: [], pays: [b.id] }).total, 400);
+  assert.equal(off({ cats: [], pays: [b.id] }).left[0].amount, 200);
+  // Left out everywhere, with the refund of the same payment.
+  d = chooseTx({ ...d, tx: [...d.tx, back] }, c.id, { out: true });
+  assert.equal(report(d).total, 300);
+  assert.equal(report(d).left.length, 2);
+  assert.equal(report(chooseTx(d, c.id, { out: false })).total, 300);
+});
+
+test("one bank payment can be split over categories", () => {
+  const a = tx("2026-03-02", "pkr", -1000, "EXAMPLE MART"),
+    b = tx("2026-03-09", "pkr", -500, "EXAMPLE MART");
+  let d = setSplit(ledger([a, b]), a.id, [
+    { cat: "electronics", amount: 600, note: "Kettle" },
+    { cat: "skip", amount: 100, note: "" },
+  ]);
+  assert.deepEqual(cats(d), { groceries: 800, electronics: 600 });
+  assert.equal(report(d).n, 2);
+  // The rest still follows the shop.
+  const one = (id) => entries(d, rates).find((e) => e.id === id);
+  d = sort(d, one(b.id), { cat: "home" }, true);
+  assert.deepEqual(cats(d), { home: 800, electronics: 600 });
+  // A refund takes back every part.
+  const back = tx("2026-03-10", "pkr", 1000, "EXAMPLE MART", {
+    type: "Refund",
+  });
+  assert.equal(report({ ...d, tx: [...d.tx, back] }).cats[0].total, 500);
+  assert.equal(report({ ...d, tx: [...d.tx, back] }).total, 500);
+  // Parts repeat as one payment.
+  assert.equal(
+    subscriptions(d, entries(d, rates), "2026-03-20", "example mart")[0].list
+      .length,
+    2,
+  );
+});
+
+test("payments can be renamed again and again", () => {
+  const a = tx("2026-03-02", "pkr", -100, "EXAMPLE MART"),
+    b = tx("2026-03-03", "pkr", -200, "EXAMPLE MART");
+  let d = ledger([a, b]);
+  const e = (id) => entries(d, rates).find((v) => v.id === id),
+    names = () => [e(a.id).name, e(b.id).name];
+  d = rename(d, e(a.id), "One");
+  d = rename(d, e(a.id), "Two");
+  assert.deepEqual(names(), ["Two", "Example Mart"]);
+  // The shop can still be renamed after one of its payments was.
+  d = rename(d, e(b.id), "Corner shop", true);
+  assert.deepEqual(names(), ["Two", "Corner shop"]);
+  assert.equal(report(d).shops[0].name, "Corner shop");
+  assert.equal(nameOf(d, a), "Two");
+  d = rename(d, e(a.id), "");
+  assert.deepEqual(names(), ["Corner shop", "Corner shop"]);
+  // Parts of a split are named by their notes.
+  d = setSplit(d, a.id, [{ cat: "home", amount: 40, note: "Lamp" }]);
+  d = rename(d, e(a.id + "#0"), "Desk lamp");
+  assert.equal(e(a.id + "#0").name, "Desk lamp");
+});
+
+test("months to scroll, and built-in categories to edit", () => {
+  const d = ledger([
+    tx("2026-01-02", "pkr", -100, "EXAMPLE MART"),
+    tx("2026-03-02", "pkr", -300, "EXAMPLE MART"),
+  ]);
+  const months = (since) =>
+    monthly(entries(d, rates), march, "2026-06-15", 280, since);
+  assert.equal(months("2026-06-01").length, 6);
+  assert.deepEqual(
+    months("2025-11-20").map((m) => m.total),
+    [0, 0, 100, 0, 300, 0, 0, 0],
+  );
+  const edited = {
+    ...d,
+    money: { cats: [{ ...CATEGORIES[0], name: "Food" }] },
+  };
+  assert.equal(categoryOf(edited, "groceries").name, "Food");
+  assert.equal(categoriesOf(edited).length, CATEGORIES.length);
+  assert.deepEqual(cats(deleteCategory(edited, "groceries")), {
+    groceries: 300,
+  });
+  assert.equal(new Set(CATEGORIES.map((c) => c.id)).size, CATEGORIES.length);
 });

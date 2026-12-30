@@ -15,11 +15,15 @@ import {
   Period,
   accountText,
   everyText,
+  leftText,
 } from "./expenses";
 import { categoryOf } from "./categories";
 import {
   dayText,
+  eligible,
   figures,
+  inside,
+  isLeft,
   money,
   monthOf,
   previous,
@@ -43,10 +47,15 @@ function freeze(ctx, view) {
       to: view.to,
       ids: view.ids,
       once: view.once,
+      off: view.off || null,
       accounts: view.ids ? [accountText(d, view.ids)] : [],
       figures: {
         ...f,
         cats: f.cats.map((c) => {
+          const { name, color, icon } = categoryOf(d, c.id);
+          return { ...c, name, color, icon };
+        }),
+        off: f.off.map((c) => {
           const { name, color, icon } = categoryOf(d, c.id);
           return { ...c, name, color, icon };
         }),
@@ -124,7 +133,7 @@ function List({ ctx }) {
 }
 function New({ ctx }) {
   const { d, spent, today, change, go, back } = ctx,
-    [view, setView] = useState({ ...ctx.view, once: true }),
+    [view, setView] = useState({ ...ctx.view, once: true, off: null }),
     [name, setName] = useState(null),
     label = name ?? spanName(view);
   function save(e) {
@@ -196,7 +205,38 @@ function Report({ modal, ctx }) {
         ),
       ),
     // Compared as it was on the day the report was made.
-    asOf = new Date(r.made).toLocaleDateString("sv");
+    asOf = new Date(r.made).toLocaleDateString("sv"),
+    off = { cats: r.off?.cats || [], pays: r.off?.pays || [] },
+    flip = (list, id) =>
+      list.includes(id) ? list.filter((v) => v !== id) : [...list, id];
+  /** Changes what counts. The totals are worked out again from the payments. */
+  async function recount(part) {
+    const now = freeze(ctx, r).figures,
+      moved = Math.abs(now.total - f.total) > 0.02 * Math.abs(f.total) + 1;
+    if (
+      (r.base !== d.base || moved || now.n !== f.n) &&
+      !(await ask({
+        title: "Update this report?",
+        text: "Payments changed since it was made. Changing what counts also updates its figures.",
+        action: "Update",
+      }))
+    )
+      return;
+    set(freeze(ctx, { ...r, ...part }));
+  }
+  const without = leftText(f, d, show);
+  /** A category's payments, each with a tick. */
+  const payments = (id, on) => (
+    <Ticks
+      key={id}
+      {...{ on, show, off }}
+      list={ctx.spent.filter(
+        (e) => e.cat === id && inside(r)(e) && eligible(r)(e),
+      )}
+      usd={(v) => show(v * ctx.rate)}
+      flip={(pay) => recount({ off: { ...off, pays: flip(off.pays, pay) } })}
+    />
+  );
   async function share() {
     setBusy(true);
     try {
@@ -236,10 +276,23 @@ function Report({ modal, ctx }) {
         </small>
         <h1>{show(f.total)}</h1>
         <Change {...{ f, view: r, today: asOf, show }} />
-        <small>
-          Made on {madeOn(r)}
-          {r.once ? "" : " · Without one-time costs"}
-        </small>
+        <small>Made on {madeOn(r)}</small>
+        {without && (
+          <small>
+            {without}
+            {off.cats.length + off.pays.length > 0 && (
+              <>
+                {" · "}
+                <button
+                  className="inline"
+                  onClick={() => recount({ off: null })}
+                >
+                  Count everything
+                </button>
+              </>
+            )}
+          </small>
+        )}
       </div>
       <div className="pair">
         <button className="add" disabled={busy} onClick={share}>
@@ -278,7 +331,26 @@ function Report({ modal, ctx }) {
           ))}
         </section>
       )}
-      <Breakdown {...{ f, d, show }} />
+      <section>
+        <label className="entry">
+          Include one-time costs
+          <input
+            type="checkbox"
+            checked={r.once}
+            onChange={() => recount({ once: !r.once })}
+          />
+        </label>
+      </section>
+      <Breakdown
+        {...{ f, d, show }}
+        extra={<b>{show(f.total)}</b>}
+        tick={(id) => recount({ off: { ...off, cats: flip(off.cats, id) } })}
+        more={payments}
+      />
+      <small>
+        Untick a category to leave it out. Tap its name to leave out single
+        payments.
+      </small>
       {f.subs && (
         <>
           <h2>Subscriptions</h2>
@@ -326,6 +398,41 @@ function Report({ modal, ctx }) {
     </>
   );
 }
+function Ticks({ list, on, off, show, usd, flip }) {
+  const [shown, setShown] = useState(20);
+  if (!list.length)
+    return <p>These payments are no longer in your accounts.</p>;
+  return (
+    <div className="nested">
+      {list.slice(0, shown).map((e) => {
+        const out = isLeft({ off })(e);
+        return (
+          <label key={e.id} className={"entry" + (out || !on ? " off" : "")}>
+            <input
+              type="checkbox"
+              disabled={!on || e.left}
+              checked={on && !out}
+              onChange={() => flip(e.id)}
+            />
+            <div className="grow">
+              {e.name || "No name"}
+              <small>
+                {dayText(e.day)}
+                {e.refund ? " · Refund" : ""}
+                {e.once ? " · One-time" : ""}
+                {e.left ? " · Left out on its own page" : ""}
+              </small>
+            </div>
+            <div className="right">{usd(e.usd)}</div>
+          </label>
+        );
+      })}
+      {list.length > shown && (
+        <button onClick={() => setShown(shown + 40)}>Show more</button>
+      )}
+    </div>
+  );
+}
 const times = (n) => n + (n === 1 ? " payment" : " payments");
 const safe = (s) =>
   String(s).replace(
@@ -353,7 +460,11 @@ export function reportHtml(r, show) {
       ["Cash withdrawn", f.moved.cash],
     ].filter(([, v]) => v > 0),
     positive = f.cats.reduce((s, c) => s + Math.max(0, c.total), 0) || 1,
-    before = f.before == null ? null : previous(r, asOf);
+    before = f.before == null ? null : previous(r, asOf),
+    left = [
+      ...(f.off || []).map((c) => [c.name, c.total, times(c.n)]),
+      ...(f.left || []).map((e) => [e.name, e.amount, dayText(e.day)]),
+    ];
   const blocks = [
     `<header><small>Peng Ledger · Expense report</small><h1>${safe(r.name)}</h1><p>${safe(spanName(r))} · ${safe(r.accounts[0] || "All accounts & cash")}<br>Made on ${safe(madeOn(r))} · ${safe(r.base)}${r.once ? "" : " · Without one-time costs"}</p></header>`,
     `<div class="total"><small>Total spent</small><strong>${safe(show(f.total))}</strong>${before ? `<small>${safe(show(f.before))} in ${safe(dayText(before.from))} – ${safe(dayText(before.to))}</small>` : ""}</div>`,
@@ -391,6 +502,12 @@ export function reportHtml(r, show) {
       ? [
           head("One-time costs"),
           ...f.once.map((e) => row(e.name, show(e.amount), dayText(e.day))),
+        ]
+      : []),
+    ...(left.length
+      ? [
+          head("Left out of the total"),
+          ...left.map(([n, v, note]) => row(n, show(v), note)),
         ]
       : []),
     ...(moved.length

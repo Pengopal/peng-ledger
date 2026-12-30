@@ -1,32 +1,38 @@
-import React, { useMemo, useState } from "react";
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   FileText,
   PenLine,
   Plus,
   Repeat,
+  Search,
   Settings2,
+  Split,
   Trash2,
   WalletCards,
   X,
 } from "lucide-react";
 import CategoryIcon, { ICONS } from "./category-icons";
-import { CATEGORIES, categoriesOf, categoryOf } from "./categories";
+import { CATEGORIES, categoriesOf, categoryOf, isBuiltIn } from "./categories";
 import {
   chooseShop,
   chooseTx,
-  counts,
   dayText,
   deleteCategory,
+  eligible,
   figures,
+  followShop,
   inside,
   joinShop,
   money,
   monthOf,
+  monthly,
   needsAnswer,
   previous,
+  rename,
   setSplit,
   sort,
   spanName,
@@ -65,40 +71,112 @@ export const accountText = (d, ids) =>
         .filter(Boolean)
         .join(", ") || "No accounts";
 
-function Bars({ months, view, pick, show }) {
+const short = (v) =>
+  v.toLocaleString("en", { notation: "compact", maximumSignificantDigits: 3 });
+/**
+ * Spending by month. In month view every month is here: swipe, then tap one.
+ * In year view a swipe turns to the next or last year.
+ */
+function Bars({ list, view, setView, show, ctx }) {
+  const { spent, today, rate } = ctx,
+    box = useRef(),
+    start = useRef(null),
+    placed = useRef(false),
+    [first, setFirst] = useState(null),
+    roll = view.type === "month",
+    since = useMemo(
+      () => spent.reduce((a, e) => (e.day < a ? e.day : a), today),
+      [spent, today],
+    ),
+    months = useMemo(() => {
+      const all = monthly(list, view, today, rate, since);
+      if (roll) return all;
+      if (view.type === "dates")
+        return figures(ctx.d, list, view, today, rate).months;
+      return Array.from({ length: 12 }, (_, i) => {
+        const from =
+          view.from.slice(0, 4) + "-" + String(i + 1).padStart(2, "0") + "-01";
+        return all.find((m) => m.from === from) || { from, total: 0 };
+      });
+    }, [list, view, today, rate, since]),
+    at = months.findIndex((m) => m.from === view.from),
+    // Bars are measured against the months on screen, so one large month far
+    // away does not flatten the rest.
+    seen = roll
+      ? months.slice(first ?? -6, first == null ? undefined : first + 7)
+      : months,
+    top = Math.max(...seen.map((m) => m.total), 1),
+    width = () => {
+      const [a, b] = box.current.children;
+      return b ? b.offsetLeft - a.offsetLeft : 1;
+    };
+  useLayoutEffect(() => {
+    if (!roll || !box.current) return void (placed.current = false);
+    const w = width(),
+      el = box.current,
+      left = Math.round(el.scrollLeft / w);
+    if (!placed.current || at < left || at > left + 5)
+      el.scrollTo({
+        left: (at - (at > months.length - 4 ? 5 : 3)) * w,
+        behavior: placed.current ? "smooth" : "instant",
+      });
+    placed.current = true;
+    setFirst(Math.round(el.scrollLeft / w));
+  }, [roll, view.from, months.length]);
   if (months.length < 2) return null;
-  const top = Math.max(...months.map((m) => m.total), 1),
-    short = (v) =>
-      show(1) === "••••"
-        ? ""
-        : v.toLocaleString("en", {
-            notation: "compact",
-            maximumSignificantDigits: 3,
-          });
+  const turn = (e) => {
+    const move = e.changedTouches[0].clientX - (start.current ?? 0);
+    start.current = null;
+    if (view.type !== "year" || Math.abs(move) < 50) return;
+    const next = step(view, move > 0 ? -1 : 1);
+    if (next.from <= today && next.to >= since) setView({ ...view, ...next });
+  };
   return (
-    <div className={"months" + (months.length > 7 ? " many" : "")}>
+    <div
+      ref={box}
+      className={"months" + (roll ? " roll" : months.length > 7 ? " many" : "")}
+      onScroll={
+        roll
+          ? (e) => setFirst(Math.round(e.currentTarget.scrollLeft / width()))
+          : undefined
+      }
+      onTouchStart={(e) => (start.current = e.touches[0].clientX)}
+      onTouchEnd={turn}
+    >
       {months.map((m) => {
-        const label = new Date(m.from).toLocaleDateString("en-GB", {
+        const name = new Date(m.from).toLocaleDateString("en-GB", {
             timeZone: "UTC",
-            month: months.length > 7 ? "narrow" : "short",
+            month: !roll && months.length > 7 ? "narrow" : "short",
           }),
-          on = view?.type === "month" && view.from === m.from;
+          on = roll && view.from === m.from;
         return (
           <button
             key={m.from}
             type="button"
-            disabled={!pick}
             className={on ? "on" : ""}
+            aria-pressed={on}
             aria-label={
               spanName({ type: "month", ...m }) + ", " + show(m.total)
             }
-            onClick={() => pick(m.from)}
+            onClick={() => setView({ ...view, ...monthOf(m.from) })}
           >
-            <small>{m.total > 0 ? short(m.total) : ""}</small>
+            <small>
+              {m.total > 0 && show(1) !== "••••" ? short(m.total) : ""}
+            </small>
             <span
-              style={{ height: Math.max(2, (Math.max(0, m.total) / top) * 78) }}
+              style={{
+                height: Math.max(
+                  2,
+                  Math.min(1, Math.max(0, m.total) / top) * 78,
+                ),
+              }}
             />
-            <small>{label}</small>
+            <small>
+              {name}
+              {roll && m.from.slice(5, 7) === "01"
+                ? " ’" + m.from.slice(2, 4)
+                : ""}
+            </small>
           </button>
         );
       })}
@@ -106,27 +184,55 @@ function Bars({ months, view, pick, show }) {
   );
 }
 /** A ranked bar with an icon, used for categories and shops. */
-function Rank({ cat, name, note, total, max, share, show, onClick }) {
-  const Row = onClick ? "button" : "div";
-  return (
-    <Row className="entry rank" onClick={onClick}>
-      <CategoryIcon cat={cat} />
-      <div className="grow">
-        <div className="row">
-          <span>{name}</span>
-          <b>{show(total)}</b>
+function Rank({
+  cat,
+  name,
+  note,
+  total,
+  max,
+  share,
+  show,
+  onClick,
+  tick,
+  ...rest
+}) {
+  const Row = onClick ? "button" : "div",
+    row = (
+      <Row
+        className={"entry rank" + (tick && !tick.on ? " off" : "")}
+        onClick={onClick}
+        {...rest}
+      >
+        <CategoryIcon cat={cat} />
+        <div className="grow">
+          <div className="row">
+            <span>{name}</span>
+            <b>{show(total)}</b>
+          </div>
+          <div className="track">
+            <div
+              style={{
+                width: Math.max(0, Math.min(100, (100 * total) / max)) + "%",
+                background: cat.color,
+              }}
+            />
+          </div>
+          <small>{(share == null ? "" : share + "% · ") + note}</small>
         </div>
-        <div className="track">
-          <div
-            style={{
-              width: Math.max(0, Math.min(100, (100 * total) / max)) + "%",
-              background: cat.color,
-            }}
-          />
-        </div>
-        <small>{(share == null ? "" : share + "% · ") + note}</small>
-      </div>
-    </Row>
+      </Row>
+    );
+  return tick ? (
+    <div className="ticked">
+      <input
+        type="checkbox"
+        aria-label={"Count " + name}
+        checked={tick.on}
+        onChange={tick.set}
+      />
+      {row}
+    </div>
+  ) : (
+    row
   );
 }
 function PaymentRow({ e, d, show, open, note }) {
@@ -135,7 +241,7 @@ function PaymentRow({ e, d, show, open, note }) {
     (e.kind === "cash" ? categoryOf(d, "cash") : categoryOf(d, e.cat));
   return (
     <button
-      className="entry"
+      className={"entry" + (e.left ? " off" : "")}
       onClick={() => open({ kind: "x-pay", eid: e.id })}
     >
       <CategoryIcon cat={cat} />
@@ -145,6 +251,8 @@ function PaymentRow({ e, d, show, open, note }) {
           {dayText(e.day)} · {note || cat.name}
           {e.once ? " · One-time" : ""}
           {e.refund ? " · Refund" : ""}
+          {e.of ? " · Part of " + show(e.whole.usd) : ""}
+          {e.left ? " · Left out" : ""}
         </small>
       </div>
       <div className={"right" + (e.usd < 0 ? " pos" : "")}>{show(e.usd)}</div>
@@ -186,12 +294,41 @@ export function Change({ f, view, today, show }) {
     </small>
   );
 }
-/** Everything below the total. Reports pass saved figures and no `open`. */
-export function Breakdown({ f, d, show, open }) {
+/** What is left out of a total, in words. */
+export const leftText = (f, d, show) => {
+  const names = (f.off || []).map((c) => c.name || categoryOf(d, c.id).name),
+    n = new Set((f.left || []).map((e) => e.id.split("#")[0])).size,
+    parts = [
+      ...(names.length > 3 ? [names.length + " categories"] : names),
+      ...(n ? [plural(n, "payment")] : []),
+    ],
+    sum =
+      (f.off || []).reduce((s, c) => s + c.total, 0) +
+      (f.left || []).reduce((s, e) => s + e.amount, 0);
+  return parts.length ? "Without " + parts.join(", ") + " · " + show(sum) : "";
+};
+/**
+ * Everything below the total. Reports pass saved figures and no `open`.
+ * `tick(id)` leaves a category out or puts it back; `more(id)` is shown under
+ * a category that was tapped.
+ */
+export function Breakdown({ f, d, show, open, tick, more, extra }) {
   const [all, setAll] = useState(false),
+    [opened, setOpened] = useState(null),
+    off = f.off || [],
+    rows = tick
+      ? [
+          ...f.cats.map((c) => ({ ...c, on: true })),
+          ...off.map((c) => ({ ...c, on: false })),
+          // Every payment in it was left out: keep it, to put them back.
+          ...[...new Set((more ? f.left || [] : []).map((e) => e.cat))]
+            .filter((id) => ![...f.cats, ...off].some((c) => c.id === id))
+            .map((id) => ({ id, total: 0, n: 0, on: true })),
+        ].sort((a, b) => b.total - a.total)
+      : f.cats,
     look = (c) => (c.name ? c : { ...categoryOf(d, c.id), ...c }),
     positive = f.cats.reduce((s, c) => s + Math.max(0, c.total), 0) || 1,
-    max = Math.max(...f.cats.map((c) => c.total), 1),
+    max = Math.max(...rows.map((c) => c.total), 1),
     shops = all ? f.shops : f.shops.slice(0, 5),
     catOf = (id) => {
       const saved = f.cats.find((c) => c.id === id && c.name);
@@ -228,24 +365,39 @@ export function Breakdown({ f, d, show, open }) {
   };
   return (
     <>
-      {f.cats.length > 0 && (
+      {(rows.length > 0 || off.length > 0) && (
         <>
-          <h2>Where it went</h2>
+          <div className="row">
+            <h2>Where it went</h2>
+            {extra}
+          </div>
           <section>
-            {f.cats.map((c) => (
-              <Rank
-                key={c.id}
-                cat={look(c)}
-                name={look(c).name}
-                note={
-                  c.cash && c.id === "cash"
-                    ? "From your cash updates"
-                    : plural(c.n, "payment")
-                }
-                share={Math.round((100 * Math.max(0, c.total)) / positive)}
-                {...{ total: c.total, max, show }}
-                onClick={open && (() => open({ kind: "x-cat", cid: c.id }))}
-              />
+            {rows.map((c) => (
+              <React.Fragment key={c.id}>
+                <Rank
+                  tick={tick && { on: c.on, set: () => tick(c.id) }}
+                  aria-expanded={more ? opened === c.id : undefined}
+                  cat={look(c)}
+                  name={look(c).name}
+                  note={
+                    c.cash && c.id === "cash"
+                      ? "From your cash updates"
+                      : plural(c.n, "payment")
+                  }
+                  share={
+                    tick && !c.on
+                      ? null
+                      : Math.round((100 * Math.max(0, c.total)) / positive)
+                  }
+                  {...{ total: c.total, max, show }}
+                  onClick={
+                    more
+                      ? () => setOpened(opened === c.id ? null : c.id)
+                      : open && (() => open({ kind: "x-cat", cid: c.id }))
+                  }
+                />
+                {more && opened === c.id && more(c.id, c.on)}
+              </React.Fragment>
             ))}
           </section>
         </>
@@ -269,6 +421,15 @@ export function Breakdown({ f, d, show, open }) {
               <button onClick={() => setAll(true)}>Show more</button>
             )}
           </section>
+        </>
+      )}
+      {f.left?.length > 0 && (
+        <>
+          <div className="row">
+            <h2>Left out</h2>
+            <b>{show(f.left.reduce((s, e) => s + e.amount, 0))}</b>
+          </div>
+          <section>{f.left.map(line)}</section>
         </>
       )}
       {f.once.length > 0 && (
@@ -299,7 +460,8 @@ export function Breakdown({ f, d, show, open }) {
     </>
   );
 }
-export function Period({ view, setView, today }) {
+/** With `open`, months are chosen on the chart or in a list, not with arrows. */
+export function Period({ view, setView, today, open }) {
   const dates = async () => {
     const pick = await ask({
       title: "Choose dates",
@@ -332,24 +494,88 @@ export function Period({ view, setView, today }) {
           </button>
         ))}
       </div>
-      <div className="row period">
-        <button
-          type="button"
-          aria-label="Earlier"
-          onClick={() => setView({ ...view, ...step(view, -1) })}
-        >
-          <ChevronLeft />
-        </button>
-        <strong>{spanName(view)}</strong>
-        <button
-          type="button"
-          aria-label="Later"
-          disabled={view.to >= today}
-          onClick={() => setView({ ...view, ...step(view, 1) })}
-        >
-          <ChevronRight />
-        </button>
-      </div>
+      {open && view.type === "month" ? (
+        <div className="row period">
+          <button
+            type="button"
+            className="when"
+            onClick={() => open({ kind: "x-when" })}
+          >
+            {spanName(view)} <ChevronDown />
+          </button>
+          {inView !== today && (
+            <button
+              type="button"
+              className="now"
+              onClick={() => setView({ ...view, ...monthOf(today) })}
+            >
+              This month
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="row period">
+          <button
+            type="button"
+            aria-label="Earlier"
+            onClick={() => setView({ ...view, ...step(view, -1) })}
+          >
+            <ChevronLeft />
+          </button>
+          <strong>{spanName(view)}</strong>
+          <button
+            type="button"
+            aria-label="Later"
+            disabled={view.to >= today}
+            onClick={() => setView({ ...view, ...step(view, 1) })}
+          >
+            <ChevronRight />
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+/** All months in a list, to jump straight to one. */
+function When({ ctx }) {
+  const { spent, view, setView, today, show, rate, back } = ctx,
+    since = spent.reduce((a, e) => (e.day < a ? e.day : a), today),
+    all = monthly(spent, view, today, rate, since),
+    years = [...new Set(all.map((m) => m.from.slice(0, 4)))].reverse();
+  return (
+    <>
+      <h2>Choose a month</h2>
+      {years.map((y) => (
+        <React.Fragment key={y}>
+          <h4>{y}</h4>
+          <section className="when-grid">
+            {all
+              .filter((m) => m.from.startsWith(y))
+              .map((m) => (
+                <button
+                  key={m.from}
+                  aria-pressed={view.type === "month" && view.from === m.from}
+                  onClick={() => {
+                    setView({ ...view, ...monthOf(m.from) });
+                    back();
+                  }}
+                >
+                  {new Date(m.from).toLocaleDateString("en-GB", {
+                    timeZone: "UTC",
+                    month: "short",
+                  })}
+                  <small>
+                    {show(1) === "••••"
+                      ? ""
+                      : m.total > 0
+                        ? short(m.total)
+                        : "–"}
+                  </small>
+                </button>
+              ))}
+          </section>
+        </React.Fragment>
+      ))}
     </>
   );
 }
@@ -390,10 +616,13 @@ export function AccountPicks({ d, spent, ids, set }) {
 
 export function Expenses({ ctx }) {
   const { d, spent, view, setView, today, show, open, change, rates } = ctx;
-  const f = useMemo(
+  const [choosing, setChoosing] = useState(false),
+    f = useMemo(
       () => figures(d, spent, view, today, ctx.rate),
       [d, spent, view, today, ctx.rate],
     ),
+    without = view.off?.cats || [],
+    skip = (cats) => setView({ ...view, off: cats.length ? { cats } : null }),
     me = useMemo(
       () => (d.demo || money(d).names ? "" : suggestNames(d, rates)),
       [d],
@@ -410,10 +639,10 @@ export function Expenses({ ctx }) {
         </p>
       </section>
     );
-  const empty = !f.n && !f.once.length && !f.ask.n;
+  const empty = !f.n && !f.once.length && !f.ask.n && !f.off.length;
   return (
     <>
-      <Period {...{ view, setView, today }} />
+      <Period {...{ view, setView, today, open }} />
       <button className="choice" onClick={() => open({ kind: "x-accounts" })}>
         <WalletCards />
         {accountText(d, view.ids)}
@@ -433,12 +662,20 @@ export function Expenses({ ctx }) {
         <small>Spent{view.once ? ", with one-time costs" : ""}</small>
         <h1>{show(f.total)}</h1>
         <Change {...{ f, view, today, show }} />
-        <Bars
-          months={f.months}
-          view={view}
-          show={show}
-          pick={(day) => setView({ ...view, ...monthOf(day) })}
-        />
+        {leftText(f, d, show) && (
+          <small>
+            {leftText(f, d, show)}
+            {without.length > 0 && (
+              <>
+                {" · "}
+                <button className="inline" onClick={() => skip([])}>
+                  Count all categories
+                </button>
+              </>
+            )}
+          </small>
+        )}
+        <Bars {...{ list: spent, view, setView, show, ctx }} />
       </section>
       {f.ask.n > 0 && (
         <button
@@ -464,7 +701,34 @@ export function Expenses({ ctx }) {
           <FileText /> Reports
         </button>
       </div>
-      <Breakdown {...{ f, d, show, open }} />
+      <button className="choice" onClick={() => open({ kind: "x-find" })}>
+        <Search />
+        Search payments
+        <ChevronRight />
+      </button>
+      <Breakdown
+        {...{ f, d, show, open }}
+        tick={
+          choosing || without.length
+            ? (id) =>
+                skip(
+                  without.includes(id)
+                    ? without.filter((v) => v !== id)
+                    : [...without, id],
+                )
+            : undefined
+        }
+        extra={
+          <button
+            onClick={() => {
+              if (choosing || without.length) skip([]);
+              setChoosing(!choosing && !without.length);
+            }}
+          >
+            {choosing || without.length ? "Count all" : "Choose"}
+          </button>
+        }
+      />
       <section>
         <label className="entry">
           Include one-time costs
@@ -484,48 +748,146 @@ export function Expenses({ ctx }) {
   );
 }
 
-function CategoryGrid({ d, active, pick, more = [] }) {
+function CategoryGrid({ d, spent = [], active, pick, more = [], create }) {
+  const [find, setFind] = useState(""),
+    every = [...categoriesOf(d), ...more],
+    usual = useMemo(() => {
+      const n = new Map();
+      for (const e of spent)
+        if (e.kind === "spend" && e.cat && e.cat !== "cash")
+          n.set(e.cat, (n.get(e.cat) || 0) + 1);
+      return [...n]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([id]) => id);
+    }, []),
+    word = find.trim().toLowerCase(),
+    tile = (c) => (
+      <button
+        key={c.id}
+        type="button"
+        aria-pressed={active === c.id}
+        onClick={() => pick(c.id)}
+      >
+        <CategoryIcon cat={c} size={44} />
+        {c.name}
+      </button>
+    ),
+    found = every.filter((c) => c.name.toLowerCase().includes(word)),
+    top = usual.map((id) => every.find((c) => c.id === id)).filter(Boolean);
   return (
-    <div className="cat-grid">
-      {[...categoriesOf(d), ...more].map((c) => (
-        <button
-          key={c.id}
-          type="button"
-          aria-pressed={active === c.id}
-          onClick={() => pick(c.id)}
-        >
-          <CategoryIcon cat={c} size={44} />
-          {c.name}
-        </button>
-      ))}
-    </div>
+    <>
+      <input
+        type="search"
+        className="find"
+        aria-label="Find a category"
+        placeholder="Find a category"
+        value={find}
+        onChange={(e) => setFind(e.target.value)}
+        // Inside a form, Enter must not save it.
+        onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+      />
+      {!word && top.length > 3 && (
+        <>
+          <small>Used most</small>
+          <div className="cat-grid">{top.map(tile)}</div>
+          <small>All</small>
+        </>
+      )}
+      {!found.length && <p>No category with this name.</p>}
+      <div className="cat-grid">
+        {found.map(tile)}
+        {create && (
+          <button type="button" onClick={create}>
+            <span className="cat-icon plus">
+              <Plus />
+            </span>
+            New category
+          </button>
+        )}
+      </div>
+    </>
   );
 }
-/** Picks a category for one payment, or for every payment from its shop. */
-function Sorter({ e, ctx, done }) {
-  const { d, change, toast } = ctx,
-    [all, setAll] = useState(!!e.shop),
-    big = ctx.unusual(e),
-    [once, setOnce] = useState(false);
+/**
+ * Picks a category for one payment, or for every payment from its shop.
+ * With `whole`, always for the shop.
+ */
+function Sorter({ e, ctx, done, whole }) {
+  const { d, spent, change, toast, open } = ctx,
+    [all, setAll] = useState(whole || (!!e.shop && !e.alone)),
+    big = !whole && ctx.unusual(e),
+    [once, setOnce] = useState(false),
+    usual =
+      e.shop && spent.find((v) => v.shop === e.shop && !v.alone && !v.part);
   function pick(id) {
-    const other = outside.some((o) => o.id === id);
+    const other = outside.some((o) => o.id === id),
+      to = other ? { kind: id } : { cat: id };
     change((d) => {
-      const next = sort(d, e, other ? { kind: id } : { cat: id }, all);
+      const next = whole
+        ? chooseShop(d, e.shop, {
+            cat: other ? undefined : id,
+            kind: other ? id : "spend",
+          })
+        : sort(d, e, to, all);
       return once ? chooseTx(next, e.id, { once: true }) : next;
     });
     toast(
       (other ? outside.find((o) => o.id === id) : categoryOf(d, id)).name +
-        (all ? " · every payment from " + e.name : ""),
+        (all ? " · every payment from " + e.shopName : " · only this payment"),
     );
     done?.();
   }
   return (
     <>
-      {e.shop && (
-        <label className="entry">
-          Use for every payment from {e.name}
-          <input type="checkbox" checked={all} onChange={() => setAll(!all)} />
-        </label>
+      {e.shop && !whole && (
+        <>
+          <div className="tabs">
+            <button
+              type="button"
+              className={all ? "on" : ""}
+              aria-pressed={all}
+              onClick={() => setAll(true)}
+            >
+              All from this shop
+            </button>
+            <button
+              type="button"
+              className={all ? "" : "on"}
+              aria-pressed={!all}
+              onClick={() => setAll(false)}
+            >
+              Only this payment
+            </button>
+          </div>
+          <small>
+            {all
+              ? "Every payment from " +
+                e.shopName +
+                " gets the category you tap, except ones you chose alone."
+              : "Other payments from " + e.shopName + " stay as they are."}
+          </small>
+          {e.alone && usual && (
+            <button
+              type="button"
+              className="entry"
+              onClick={() => {
+                change((d) => followShop(d, [e]));
+                done?.();
+              }}
+            >
+              Same as the shop
+              <b>
+                {
+                  (
+                    outside.find((o) => o.id === usual.kind) ||
+                    categoryOf(d, usual.cat)
+                  ).name
+                }
+              </b>
+            </button>
+          )}
+        </>
       )}
       {big && (
         <label className="entry">
@@ -541,10 +903,10 @@ function Sorter({ e, ctx, done }) {
         </label>
       )}
       <CategoryGrid
-        d={d}
+        {...{ d, spent, pick }}
         active={e.kind === "spend" ? e.cat : e.kind}
-        pick={pick}
         more={outside}
+        create={() => open({ kind: "x-category" })}
       />
     </>
   );
@@ -637,12 +999,74 @@ function Payments({ list, ctx, title = "Payments" }) {
   );
 }
 
+/** Finds payments by name, category, note or amount. */
+function Find({ ctx }) {
+  const { d, spent, view, usd, rate } = ctx,
+    [text, setText] = useState(""),
+    [scope, setScope] = useState("All dates"),
+    words = text.toLowerCase().replace(/,/g, "").split(/\s+/).filter(Boolean),
+    list = spent
+      .filter(scope === "All dates" ? () => true : inside(view))
+      .filter((e) => {
+        const about = [
+          e.name,
+          e.shopName,
+          e.t?.who,
+          e.kind === "spend"
+            ? categoryOf(d, e.cat).name
+            : outside.find((o) => o.id === e.kind)?.name,
+          Math.abs(e.amount),
+          Math.round(Math.abs(e.usd * rate)),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return words.every((w) => about.includes(w));
+      }),
+    total = list
+      .filter((e) => e.kind === "spend")
+      .reduce((s, e) => s + e.usd, 0);
+  return (
+    <>
+      <h2>Search payments</h2>
+      <input
+        type="search"
+        className="find"
+        autoFocus
+        aria-label="Search payments"
+        placeholder="Shop, category or amount"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div className="tabs">
+        {["All dates", spanName(view)].map((t, i) => (
+          <button
+            key={i}
+            className={(scope === "All dates") === !i ? "on" : ""}
+            onClick={() => setScope(i ? "These" : "All dates")}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      {list.length ? (
+        <small>
+          {plural(list.length, "payment")} · {usd(total)} spent
+        </small>
+      ) : (
+        <p>Nothing found.</p>
+      )}
+      <Payments key={text + scope} {...{ list, ctx }} />
+    </>
+  );
+}
 function CategoryPage({ modal, ctx }) {
   const { d, spent, view, setView, today, show, open, rate } = ctx,
     cat = categoryOf(d, modal.cid),
     mine = spent.filter((e) => e.kind === "spend" && e.cat === modal.cid),
-    f = figures(d, mine, view, today, rate),
-    list = mine.filter(inside(view)).filter(counts(view));
+    // Unticking it on the Expenses page does not empty its own page.
+    own = { ...view, off: null },
+    f = figures(d, mine, own, today, rate),
+    list = mine.filter(inside(view)).filter(eligible(view));
   return (
     <>
       <div className="center">
@@ -658,10 +1082,13 @@ function CategoryPage({ modal, ctx }) {
       </div>
       <section>
         <Bars
-          months={f.months}
-          view={view}
-          show={show}
-          pick={(day) => setView({ ...view, ...monthOf(day) })}
+          {...{
+            list: mine,
+            view: own,
+            setView: (v) => setView({ ...v, off: view.off }),
+            show,
+            ctx,
+          }}
         />
       </section>
       {modal.cid === "subs" && (
@@ -703,17 +1130,19 @@ function ShopPage({ modal, ctx }) {
     [moving, setMoving] = useState(false);
   if (!mine.length) return <p>No payments here any more.</p>;
   const pays = mine.filter((e) => e.kind === "spend"),
-    f = figures(d, pays, view, today, rate),
+    own = { ...view, off: null },
+    f = figures(d, pays, own, today, rate),
     list = mine.filter(inside(view)),
     saved = money(d).shops?.[modal.shop],
-    first = mine.find((e) => !e.label) || mine[0],
-    name = first.name,
+    first = mine.find((e) => !e.alone && !e.part) || mine[0],
+    different = mine.filter((e) => e.alone),
+    name = first.shopName,
     kind = outside.find((o) => o.id === saved?.kind),
     others = [
       ...new Map(
         spent
-          .filter((e) => e.shop && e.shop !== modal.shop && !e.label)
-          .map((e) => [e.shop, e.name]),
+          .filter((e) => e.shop && e.shop !== modal.shop)
+          .map((e) => [e.shop, e.shopName]),
       ),
     ].sort((a, b) => a[1].localeCompare(b[1]));
   return (
@@ -727,11 +1156,15 @@ function ShopPage({ modal, ctx }) {
             onClick={async () => {
               const next = await ask({
                 title: "Rename " + name,
+                text: "Leave it empty to use the bank's name.",
                 input: name,
+                optional: true,
                 action: "Save",
               });
-              if (next)
-                change((d) => chooseShop(d, modal.shop, { name: next }));
+              if (next !== false)
+                change((d) =>
+                  chooseShop(d, modal.shop, { name: next || undefined }),
+                );
             }}
           >
             <PenLine />
@@ -742,15 +1175,19 @@ function ShopPage({ modal, ctx }) {
         <small>
           {plural(f.n, "payment")}
           {f.n > 1 ? " · Average " + show(f.total / f.n) : ""} ·{" "}
-          {plural(pays.filter((e) => !e.refund).length, "payment")} in total
+          {new Set(pays.filter((e) => !e.refund).map((e) => e.of || e.id)).size}{" "}
+          in total
         </small>
       </div>
       <section>
         <Bars
-          months={f.months}
-          view={view}
-          show={show}
-          pick={(day) => setView({ ...view, ...monthOf(day) })}
+          {...{
+            list: pays,
+            view: own,
+            setView: (v) => setView({ ...v, off: view.off }),
+            show,
+            ctx,
+          }}
         />
       </section>
       <section>
@@ -758,7 +1195,32 @@ function ShopPage({ modal, ctx }) {
           Category<b>{kind?.name || categoryOf(d, first.cat).name}</b>
           <ChevronRight />
         </button>
-        {moving && <Sorter e={first} ctx={ctx} done={() => setMoving(false)} />}
+        {moving && (
+          <Sorter whole e={first} ctx={ctx} done={() => setMoving(false)} />
+        )}
+        {different.length > 0 && different.length < mine.length && (
+          <div className="entry">
+            <div className="grow">
+              {plural(different.length, "payment")} with{" "}
+              {different.length === 1 ? "its" : "their"} own category
+              <small>Chosen for that payment only</small>
+            </div>
+            <button
+              onClick={async () =>
+                (await ask({
+                  title: "Use one category for all?",
+                  text:
+                    "Every payment from " +
+                    name +
+                    " then follows the shop's category.",
+                  action: "Use for all",
+                })) && change((d) => followShop(d, different))
+              }
+            >
+              Use one for all
+            </button>
+          </div>
+        )}
         <button
           className="entry"
           onClick={() => open({ kind: "x-sub", shop: modal.shop })}
@@ -808,19 +1270,34 @@ function ShopPage({ modal, ctx }) {
 }
 function PaymentPage({ modal, ctx }) {
   const { d, spent, fmt, usd, change, open } = ctx,
-    e = spent.find((e) => e.id === modal.eid),
-    item = d.items.find((i) => i.id === e?.item);
+    e =
+      spent.find((e) => e.id === modal.eid) ||
+      spent.find((e) => e.of === modal.eid),
+    item = d.items.find((i) => i.id === e?.item),
+    [moving, setMoving] = useState(!!e && needsAnswer(e));
   if (!e) return <p>This payment changed. Go back to see the current list.</p>;
-  const rename = async () => {
-    const name = await ask({
-      title: "Name this payment",
-      input: e.label || e.name,
-      optional: true,
-      action: "Save",
-    });
-    if (name !== false)
-      change((d) => chooseTx(d, e.id, { name: name || undefined }));
-  };
+  const key = e.of || e.id,
+    parts = e.of ? spent.filter((v) => v.of === e.of) : [],
+    edit = async () => {
+      const answer = await ask({
+        title: "Rename payment",
+        text:
+          (e.note
+            ? "This is the name of this part."
+            : "Leave it empty to use the " +
+              (e.t ? "bank's" : "usual") +
+              " name.") + " You can change it again any time.",
+        input: e.label || e.name,
+        optional: true,
+        action: "Save",
+        check: {
+          label: e.shop ? "Use for every payment from " + e.shopName : "",
+          on: false,
+          hidden: !e.shop || !!e.part,
+        },
+      });
+      if (answer) change((d) => rename(d, e, answer.text, answer.check));
+    };
   const cash = e.cash != null;
   return (
     <>
@@ -831,13 +1308,16 @@ function PaymentPage({ modal, ctx }) {
         />
         <h2 className="title">
           {e.name || "No name"}
-          {!cash && (
-            <button aria-label="Rename" onClick={rename}>
-              <PenLine />
-            </button>
-          )}
+          <button aria-label="Rename" onClick={edit}>
+            <PenLine />
+          </button>
         </h2>
         <h1>{fmt(e.amount, e.cur)}</h1>
+        {e.of && (
+          <small>
+            Part of a payment of {fmt(Math.abs(e.whole.amount), e.cur)}
+          </small>
+        )}
         {e.cur !== d.base && <small>About {usd(e.usd)}</small>}
         <small>
           {dayText(e.day)} · {item?.name}
@@ -852,7 +1332,77 @@ function PaymentPage({ modal, ctx }) {
             {dayText(e.day)}. Choose what it was.
           </small>
         )}
+        {e.left && <small className="warn">Left out of your totals</small>}
       </div>
+      {!cash && e.kind !== "cash" && (
+        <section>
+          {!e.part && (
+            <button
+              className="entry"
+              aria-expanded={moving}
+              onClick={() => setMoving(!moving)}
+            >
+              Category
+              <b>
+                {
+                  (outside.find((o) => o.id === e.kind) || categoryOf(d, e.cat))
+                    .name
+                }
+              </b>
+              <ChevronDown />
+            </button>
+          )}
+          {!e.part && moving && (
+            <Sorter
+              key={e.shop + e.id}
+              e={e}
+              ctx={ctx}
+              done={() => setMoving(false)}
+            />
+          )}
+          {e.kind === "spend" && e.t && !e.refund && (
+            <button
+              className="entry"
+              onClick={() => open({ kind: "x-split", eid: key })}
+            >
+              <Split />
+              <div className="grow">
+                {parts.length ? "Change the split" : "Split over categories"}
+                <small>
+                  {parts.length
+                    ? parts
+                        .map(
+                          (v) =>
+                            (v.kind === "skip"
+                              ? "Not spending"
+                              : categoryOf(d, v.cat).name) +
+                            " " +
+                            fmt(v.amount, v.cur),
+                        )
+                        .join(" · ")
+                    : "When one payment was for different things"}
+                </small>
+              </div>
+              <ChevronRight />
+            </button>
+          )}
+        </section>
+      )}
+      {e.kind === "spend" && (
+        <section>
+          <label className="entry">
+            <div className="grow">
+              Count in totals
+              <small>Turn off to leave it out of every month and report</small>
+            </div>
+            <input
+              type="checkbox"
+              checked={!e.left}
+              onChange={() => change((d) => chooseTx(d, key, { out: !e.left }))}
+            />
+          </label>
+        </section>
+      )}
       {cash ? (
         <section>
           <p>
@@ -886,7 +1436,7 @@ function PaymentPage({ modal, ctx }) {
                 type="checkbox"
                 checked={e.once}
                 onChange={() =>
-                  change((d) => chooseTx(d, e.id, { once: !e.once }))
+                  change((d) => chooseTx(d, key, { once: !e.once }))
                 }
               />
             </label>
@@ -910,10 +1460,6 @@ function PaymentPage({ modal, ctx }) {
               </button>
             )}
           </section>
-          <h2>Category</h2>
-          <section>
-            <Sorter key={e.shop + e.id} e={e} ctx={ctx} />
-          </section>
         </>
       )}
     </>
@@ -922,16 +1468,20 @@ function PaymentPage({ modal, ctx }) {
 
 function SplitPage({ modal, ctx }) {
   const { d, spent, fmt, change, back, toast } = ctx,
-    e = spent.find((e) => e.id === modal.eid || e.split === modal.eid),
+    e = spent.find(
+      (e) => e.id === modal.eid || e.split === modal.eid || e.of === modal.eid,
+    ),
     [lines, setLines] = useState(() =>
       (money(d).splits?.[modal.eid] || []).map((p) => ({
         ...p,
         amount: String(p.amount),
       })),
     );
-  if (!e) return <p>This cash update changed. Go back and open it again.</p>;
-  const used = lines.reduce((s, l) => s + (+l.amount || 0), 0),
-    rest = Math.round((e.cash - used) * 100) / 100,
+  if (!e) return <p>This payment changed. Go back and open it again.</p>;
+  const cash = e.cash != null,
+    whole = cash ? e.cash : (e.whole?.amount ?? e.amount),
+    used = lines.reduce((s, l) => s + (+l.amount || 0), 0),
+    rest = Math.round((whole - used) * 100) / 100,
     set = (i, part) =>
       setLines(lines.map((l, n) => (n === i ? { ...l, ...part } : l))),
     look = (id) =>
@@ -944,20 +1494,26 @@ function SplitPage({ modal, ctx }) {
         modal.eid,
         lines
           .filter((l) => +l.amount > 0)
-          .map((l) => ({ ...l, amount: +l.amount, note: l.note.trim() })),
+          .map((l) => ({
+            ...l,
+            amount: +l.amount,
+            note: (l.note || "").trim(),
+          })),
       ),
     );
     back();
-    toast("Cash spending saved");
+    toast(cash ? "Cash spending saved" : "Split saved");
   }
   return (
     <form onSubmit={save}>
       <h2>What was it spent on?</h2>
       <section>
         <small>
-          Cash spent, {dayText(e.since)} to {dayText(e.day)}
+          {cash
+            ? "Cash spent, " + dayText(e.since) + " to " + dayText(e.day)
+            : (e.shopName || "Payment") + ", " + dayText(e.day)}
         </small>
-        <h1>{fmt(e.cash, e.cur)}</h1>
+        <h1>{fmt(whole, e.cur)}</h1>
       </section>
       {lines.map((l, i) => (
         <section key={i} className="split">
@@ -989,7 +1545,7 @@ function SplitPage({ modal, ctx }) {
               aria-label="Note"
               placeholder="Note · optional"
               maxLength={60}
-              value={l.note}
+              value={l.note || ""}
               onChange={(ev) => set(i, { note: ev.target.value })}
             />
           </div>
@@ -998,17 +1554,20 @@ function SplitPage({ modal, ctx }) {
       <h4>{lines.length ? "Add another" : "Choose a category"}</h4>
       <section>
         <CategoryGrid
-          d={{
-            ...d,
-            money: { ...d.money },
-          }}
+          {...{ d, spent }}
           pick={(cat) => setLines([...lines, { cat, amount: "", note: "" }])}
           more={[outside[2]]}
         />
       </section>
       <div className="actions">
         <div className="row">
-          <span>{rest < 0 ? "Too much by" : "Stays as Cash spending"}</span>
+          <span>
+            {rest < 0
+              ? "Too much by"
+              : cash
+                ? "Stays as Cash spending"
+                : "Stays in " + categoryOf(d, e.main ?? e.cat).name}
+          </span>
           <b className={rest < 0 ? "neg" : ""}>{fmt(Math.abs(rest), e.cur)}</b>
         </div>
         <button className="primary" disabled={rest < 0}>
@@ -1236,7 +1795,8 @@ function SubscriptionPage({ modal, ctx }) {
 
 function Choices({ ctx }) {
   const { d, change, open, spent } = ctx,
-    { names = [], cats = [], shops = {} } = money(d),
+    { names = [], shops = {} } = money(d),
+    cats = (money(d).cats || []).filter((c) => !isBuiltIn(c.id)),
     set = (part) => change((d) => ({ ...d, money: { ...d.money, ...part } })),
     people = Object.entries(shops).filter(
       ([, s]) => s.kind && s.kind !== "spend",
@@ -1290,7 +1850,7 @@ function Choices({ ctx }) {
               >
                 <CategoryIcon cat={outside.find((o) => o.id === s.kind)} />
                 <div className="grow">
-                  {spent.find((e) => e.shop === key)?.name || key}
+                  {spent.find((e) => e.shop === key)?.shopName || key}
                   <small>{outside.find((o) => o.id === s.kind).name}</small>
                 </div>
                 <ChevronRight />
@@ -1316,13 +1876,16 @@ function Choices({ ctx }) {
           <Plus /> New category
         </button>
       </section>
-      <h4>Built in</h4>
+      <h4>Built in · tap one to rename it</h4>
       <section className="cat-grid">
         {CATEGORIES.map((c) => (
-          <div key={c.id}>
-            <CategoryIcon cat={c} size={44} />
-            {c.name}
-          </div>
+          <button
+            key={c.id}
+            onClick={() => open({ kind: "x-category", cid: c.id })}
+          >
+            <CategoryIcon cat={categoryOf(d, c.id)} size={44} />
+            {categoryOf(d, c.id).name}
+          </button>
         ))}
       </section>
     </>
@@ -1330,7 +1893,9 @@ function Choices({ ctx }) {
 }
 function CategoryForm({ modal, ctx }) {
   const { d, change, back, toast } = ctx,
-    old = money(d).cats?.find((c) => c.id === modal.cid),
+    saved = money(d).cats?.find((c) => c.id === modal.cid),
+    builtIn = isBuiltIn(modal.cid),
+    old = saved || (builtIn ? categoryOf(d, modal.cid) : undefined),
     [icon, setIcon] = useState(old?.icon || "star"),
     [color, setColor] = useState(old?.color || "#6cc5ff");
   function save(e) {
@@ -1352,7 +1917,7 @@ function CategoryForm({ modal, ctx }) {
       ...d,
       money: {
         ...d.money,
-        cats: old
+        cats: saved
           ? d.money.cats.map((c) => (c.id === old.id ? next : c))
           : [...(d.money?.cats || []), next],
       },
@@ -1395,7 +1960,18 @@ function CategoryForm({ modal, ctx }) {
         ))}
       </section>
       <button className="primary">Save category</button>
-      {old && (
+      {saved && builtIn && (
+        <button
+          type="button"
+          onClick={() => {
+            back();
+            change((d) => deleteCategory(d, old.id));
+          }}
+        >
+          Use the original name and icon
+        </button>
+      )}
+      {saved && !builtIn && (
         <button
           type="button"
           className="neg"
@@ -1421,6 +1997,8 @@ function CategoryForm({ modal, ctx }) {
 }
 const pages = {
   "x-sort": SortList,
+  "x-find": Find,
+  "x-when": When,
   "x-cat": CategoryPage,
   "x-shop": ShopPage,
   "x-pay": PaymentPage,

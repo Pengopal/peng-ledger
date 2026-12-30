@@ -183,6 +183,8 @@ const part = (p) => p && text(p.cat) && text(p.note) && time(p.amount);
 const line = (e) =>
   e && text(e.name) && text(e.day) && Number.isFinite(e.amount);
 const total = (e) => e && Number.isFinite(e.total);
+const flag = (v) => v === undefined || typeof v === "boolean";
+const off = (o) => o == null || (texts(o.cats || []) && texts(o.pays || []));
 const plan = (every) => Number.isInteger(every) && every > 0 && every <= 60;
 const spendingData = ({ money: m, home: h }, rates) =>
   (m === undefined ||
@@ -197,7 +199,10 @@ const spendingData = ({ money: m, home: h }, rates) =>
         m.shops,
         (s) => s && text(s.cat) && text(s.name) && text(s.into) && kind(s.kind),
       ) &&
-      map(m.tx, (t) => t && text(t.cat) && text(t.name) && kind(t.kind)) &&
+      map(
+        m.tx,
+        (t) => t && text(t.cat) && text(t.name) && kind(t.kind) && flag(t.out),
+      ) &&
       map(m.splits, (a) => Array.isArray(a) && a.every(part)) &&
       list(
         m.subs,
@@ -219,6 +224,9 @@ const spendingData = ({ money: m, home: h }, rates) =>
           time(r.made) &&
           (r.ids === null || texts(r.ids)) &&
           texts(r.accounts) &&
+          off(r.off) &&
+          list(r.figures?.off, total) &&
+          list(r.figures?.left, line) &&
           Object.hasOwn(rates, r.base) &&
           r.figures &&
           total(r.figures) &&
