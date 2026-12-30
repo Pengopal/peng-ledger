@@ -1006,3 +1006,256 @@ article .actions {
     animation: none;
   }
 }
+
+/* Expenses */
+.cat-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 12px;
+}
+.cat-icon svg {
+  color: inherit;
+}
+.center .cat-icon {
+  border-radius: 18px;
+  margin-bottom: 10px;
+}
+.entry .cat-icon svg {
+  width: 62%;
+  height: 62%;
+}
+.rank .row {
+  gap: 10px;
+}
+.rank b {
+  white-space: nowrap;
+  font-size: 15px;
+}
+.track {
+  height: 6px;
+  border-radius: 6px;
+  background: #2b2b31;
+  overflow: hidden;
+  margin: 7px 0 5px;
+}
+.track div {
+  height: 100%;
+  border-radius: 6px;
+}
+.period {
+  margin: -4px 0 10px;
+}
+.period button {
+  width: 48px;
+}
+.period button:disabled {
+  opacity: 0.25;
+}
+.period strong {
+  text-align: center;
+}
+.spent h1 {
+  margin: 4px 0 6px;
+}
+.months {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+.months button {
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 5px;
+  padding: 0;
+  min-height: 122px;
+}
+.months.many {
+  gap: 3px;
+}
+.months.many small:first-child {
+  display: none;
+}
+.months span {
+  width: 100%;
+  max-width: 46px;
+  border-radius: 6px 6px 2px 2px;
+  background: #35506d;
+}
+.months small {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.months .on span {
+  background: var(--blue);
+}
+.months .on small {
+  color: var(--ink);
+}
+.months button:disabled {
+  opacity: 1;
+}
+.sorting {
+  display: flex;
+  align-items: center;
+}
+.card.notice {
+  background: #2c2515;
+}
+.card.notice strong {
+  filter: none;
+}
+.warn {
+  color: #ffcf7a;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.pair .add {
+  font-size: 14px;
+}
+.cat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 8px 4px;
+  padding: 8px 0 12px;
+}
+section.cat-grid {
+  padding: 15px 10px;
+}
+.cat-grid > * {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 2px;
+  font-size: 12px;
+  font-weight: 620;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--ink);
+  border-radius: 14px;
+}
+.cat-grid [aria-pressed="true"] {
+  background: #16436d;
+}
+.split .answers input {
+  flex: 1;
+  margin-bottom: 0;
+}
+.split .answers input:first-child {
+  flex: 0 0 44%;
+  font-size: 20px;
+}
+.inline {
+  display: inline;
+  padding: 0;
+  min-height: 0;
+  font-size: inherit;
+}
+.entry.slim {
+  min-height: 44px;
+  padding: 9px 0;
+  font-size: 15px;
+}
+.entry .bin {
+  color: #94949e;
+  width: 40px;
+}
+.entry .row.grow {
+  color: var(--ink);
+  font-size: 16px;
+  text-align: left;
+}
+section > label:not(.entry) {
+  padding: 14px 0 0;
+}
+/* Switches */
+input[role="switch"] {
+  appearance: none;
+  width: 44px;
+  height: 26px;
+  border-radius: 26px;
+  background: #48484f;
+  position: relative;
+  flex: none;
+  transition: background 0.15s;
+}
+input[role="switch"]::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+  transition: transform 0.15s;
+}
+input[role="switch"]:checked {
+  background: var(--accent);
+}
+input[role="switch"]:checked::after {
+  transform: translateX(18px);
+}
+.grip {
+  touch-action: none;
+  cursor: grab;
+  color: #7b7b86;
+  padding: 11px 6px 11px 0;
+  display: grid;
+  min-width: 26px;
+}
+.arrows {
+  display: flex;
+}
+.arrows button {
+  width: 32px;
+  color: #94949e;
+}
+.arrows button:disabled {
+  opacity: 0.2;
+}
+.nested {
+  padding-left: 14px;
+  border-top: 1px solid var(--line);
+}
+.nested .entry {
+  min-height: 52px;
+  padding: 6px 0;
+}
+.nested .sortable:first-child .entry {
+  border-top: 0;
+}
+.nested .sortable:not(:first-child) .entry {
+  border-top: 1px solid var(--line);
+}
+.held {
+  position: relative;
+  z-index: 1;
+}
+.held .entry {
+  background: #303038;
+  border-radius: 12px;
+}
+.held > section {
+  outline: 2px solid var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  input[role="switch"],
+  input[role="switch"]::after {
+    transition: none;
+  }
+}
+.sorting-list {
+  display: flex;
+  flex-direction: column;
+}
+.choice > svg:first-child {
+  margin-left: 0;
+}

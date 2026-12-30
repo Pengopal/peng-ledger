@@ -169,6 +169,73 @@ const bankData = (d, rates) =>
             Array.isArray(s.undo.log) &&
             texts(s.undo.flip)))),
   );
+const map = (o, ok) =>
+  o === undefined ||
+  (o &&
+    typeof o === "object" &&
+    !Array.isArray(o) &&
+    Object.values(o).every(ok));
+const list = (a, ok) => a === undefined || (Array.isArray(a) && a.every(ok));
+const text = (v) => v === undefined || typeof v === "string";
+const day = (v) => v === undefined || /^\d{4}-\d\d-\d\d$/.test(v);
+const kind = (v) => v === undefined || /^(spend|own|family|skip)$/.test(v);
+const part = (p) => p && text(p.cat) && text(p.note) && time(p.amount);
+const line = (e) =>
+  e && text(e.name) && text(e.day) && Number.isFinite(e.amount);
+const total = (e) => e && Number.isFinite(e.total);
+const plan = (every) => Number.isInteger(every) && every > 0 && every <= 60;
+const spendingData = ({ money: m, home: h }, rates) =>
+  (m === undefined ||
+    (m &&
+      list(m.names, (v) => typeof v === "string") &&
+      list(
+        m.cats,
+        (c) =>
+          c && texts([c.id, c.name, c.icon]) && /^#[a-f0-9]{6}$/i.test(c.color),
+      ) &&
+      map(
+        m.shops,
+        (s) => s && text(s.cat) && text(s.name) && text(s.into) && kind(s.kind),
+      ) &&
+      map(m.tx, (t) => t && text(t.cat) && text(t.name) && kind(t.kind)) &&
+      map(m.splits, (a) => Array.isArray(a) && a.every(part)) &&
+      list(
+        m.subs,
+        (s) =>
+          s &&
+          texts([s.id, s.shop]) &&
+          text(s.name) &&
+          day(s.next) &&
+          (s.amount === undefined || Number.isFinite(s.amount)) &&
+          (s.every === undefined || plan(s.every)),
+      ) &&
+      list(
+        m.reports,
+        (r) =>
+          r &&
+          texts([r.id, r.name, r.type, r.from, r.to]) &&
+          day(r.from) &&
+          day(r.to) &&
+          time(r.made) &&
+          (r.ids === null || texts(r.ids)) &&
+          texts(r.accounts) &&
+          Object.hasOwn(rates, r.base) &&
+          r.figures &&
+          total(r.figures) &&
+          [r.figures.months, r.figures.cats, r.figures.shops].every(
+            (a) => Array.isArray(a) && a.every(total),
+          ) &&
+          [r.figures.once, r.figures.largest].every(
+            (a) => Array.isArray(a) && a.every(line),
+          ) &&
+          Object.values(r.figures.moved || {}).every(Number.isFinite) &&
+          Number.isFinite(r.figures.ask?.total) &&
+          (!r.figures.subs ||
+            (Number.isFinite(r.figures.subs.month) &&
+              Array.isArray(r.figures.subs.list) &&
+              r.figures.subs.list.every(line))),
+      ))) &&
+  (h === undefined || (h && texts(h.order || []) && texts(h.hidden || [])));
 /** Rejects when a request stalls, so nothing waits for it forever. */
 export function within(promise, ms) {
   let timer;
@@ -213,6 +280,7 @@ export function valid(d, rates) {
             num(a.p),
         ),
     ) &&
-    bankData(d, rates)
+    bankData(d, rates) &&
+    spendingData(d, rates)
   );
 }

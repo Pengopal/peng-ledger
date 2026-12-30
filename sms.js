@@ -110,6 +110,15 @@ export function parseSms(body, codes) {
   if (add && cut) return review("Money in or out?");
   if (found.length > 1) return review("More than one amount");
   if (uncertain.test(text)) return review("May not be a payment");
+  const who = pick(
+    text,
+    /\bcharged at\s+([\s\S]+?)\s+via\b/i,
+    /^at\s*:?\s*(.+)$/im,
+    /\breceived from\s+([\s\S]+?)(?:\s+a\/c|\s+via|\s+on\s+\d|$)/i,
+    /^(?:remitter|beneficiary)\s*:?\s*(.+)$/im,
+    /\b(?:sent|paid) to\s+([\s\S]+?)(?:\s+from|\s+a\/c|\s+via|\s+on\s+\d|$)/i,
+    /^to\s*:?\s*([^*\s].*)$/im,
+  ).replace(/\s+/g, " ");
   const type = /refund|revers/i.test(text)
     ? "Refund"
     : add && /\bdeposit/i.test(text)
@@ -120,20 +129,13 @@ export function parseSms(body, codes) {
           ? "Online purchase"
           : /purchase|charged at/i.test(text)
             ? "Card purchase"
-            : /\b(fee|charges)\b/i.test(text)
+            : /\b(fee|charges)\b/i.test(text) &&
+                // A transfer can mention its own fee.
+                !(who && /\btransfer\b/i.test(text))
               ? "Fee"
               : add
                 ? "Transfer in"
                 : "Transfer out";
-  const who = pick(
-    text,
-    /\bcharged at\s+([\s\S]+?)\s+via\b/i,
-    /^at\s*:?\s*(.+)$/im,
-    /\breceived from\s+([\s\S]+?)(?:\s+a\/c|\s+via|\s+on\s+\d|$)/i,
-    /^(?:remitter|beneficiary)\s*:?\s*(.+)$/im,
-    /\b(?:sent|paid) to\s+([\s\S]+?)(?:\s+from|\s+a\/c|\s+via|\s+on\s+\d|$)/i,
-    /^to\s*:?\s*([^*\s].*)$/im,
-  ).replace(/\s+/g, " ");
   return {
     kind: "payment",
     dir: add ? 1 : -1,

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0
+
+- New Expenses page: what you spent by month, year or any dates, by category and by shop, for all accounts and cash or only the ones you choose.
+- Payments get a category on their own. Change one and the app remembers it for that shop. Add your own categories, and join two names of the same shop.
+- Mark large one-time costs, and transfers to your own accounts or family, so they don't distort normal spending.
+- After lowering a cash balance, split what you spent over several categories.
+- Subscriptions are found for you and can repeat monthly, every 3 months, yearly or at any number of months.
+- Save reports in the app, rename or delete them, and share one as a PDF.
+- Summary and Explore are now one Home page. Choose which sections and items appear, and drag them into your order.
+
 ## 1.3.0
 
 - Add your own transactions to any bank or cash account, and delete ones that are wrong. A deleted message is never counted again, and a message matching one you added asks first.
