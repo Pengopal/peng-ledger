@@ -75,6 +75,22 @@ export function value(item, day, quotes, rates, base) {
   const a = position(item, day, quotes);
   return (a.q * a.p * rates[base]) / rates[item.cur];
 }
+/**
+ * The first and last day of a chart: a number of days back from today, or
+ * chosen dates. Never earlier than the oldest record.
+ */
+export function spanDays(starts, range, today) {
+  const oldest = starts.reduce((a, b) => (b < a ? b : a), today),
+    to = range.to && range.to < today ? range.to : today,
+    back = Date.parse(today) - range * 86400000,
+    from =
+      range.from ||
+      (Number.isFinite(back)
+        ? new Date(back).toISOString().slice(0, 10)
+        : oldest),
+    first = from > oldest ? from : oldest;
+  return { from: first < to ? first : to, to };
+}
 export function forecast(start, monthly, annual, years) {
   let v = start;
   return Array.from({ length: years + 1 }, (_, i) => {

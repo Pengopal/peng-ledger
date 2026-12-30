@@ -2,21 +2,26 @@ import { CapacitorHttp, registerPlugin } from "@capacitor/core";
 import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { LocalNotifications } from "@capacitor/local-notifications";
-import { parseQuote, within } from "./ledger";
-import { readSeries, windows } from "./series.js";
+import { date, parseQuote, within } from "./ledger";
+import { between, readSeries, windows } from "./series.js";
 export const Sms = registerPlugin("Sms");
 export async function getSeries(sym, currency, period) {
   if (!/^[A-Z0-9.^=-]{1,24}$/.test(sym)) throw Error("Invalid listing");
-  const [range, interval] = windows[period];
+  const { query, interval } = period.from
+    ? between(period.from, period.to, date())
+    : { query: "range=" + windows[period][0], interval: windows[period][1] };
   const data = await get(
     "https://query1.finance.yahoo.com/v8/finance/chart/" +
       encodeURIComponent(sym) +
-      "?range=" +
-      range +
+      "?" +
+      query +
       "&interval=" +
       interval,
   );
-  return readSeries(data, sym, currency);
+  return {
+    ...readSeries(data, sym, currency),
+    intraday: interval.endsWith("m"),
+  };
 }
 
 async function get(url) {

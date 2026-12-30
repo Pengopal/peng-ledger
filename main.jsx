@@ -42,6 +42,7 @@ import {
   Check,
   Search,
   PenLine,
+  CalendarDays,
   ShieldCheck,
 } from "lucide-react";
 import "@fontsource-variable/manrope";
@@ -55,6 +56,7 @@ import {
   position,
   value,
   valid,
+  spanDays,
   within,
   colors,
 } from "./ledger";
@@ -70,14 +72,16 @@ import {
   Sms,
 } from "./services";
 import {
-  forget,
   caughtUp,
+  deleteItem,
+  hasChats,
   ingest,
   linked as linkedAccounts,
   setKnown,
   sinceMark,
 } from "./bank.js";
 import {
+  AddTransaction,
   BankSection,
   LinkSms,
   Reconcile,
@@ -88,7 +92,8 @@ import {
 } from "./bank-screens";
 import seed from "./rates.json";
 import Updates from "./updates";
-import { Currency, Choose, Finder, Editor } from "./entry";
+import { Currency, Choose, Finder, Editor, adding } from "./entry";
+import { ask, Sheet } from "./sheet";
 import { sumioImport, csvExport, csvImport, mergeLedger } from "./imports";
 import Chart from "./chart";
 import { currencyName } from "./currencies";
@@ -109,9 +114,18 @@ const categories = [
 const PRICE_WAIT = 10000;
 const unique = (a) => [...new Set(a)];
 
+const dayText = (day) =>
+  new Date(day).toLocaleDateString("en-GB", {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+const DAY = 86400000;
 const pct = (v) => (v > 0 ? "+" : "") + v.toFixed(2) + "%";
 
 const periods = {
+  "1D": 1,
   "1W": 7,
   "1M": 30,
   "3M": 90,
@@ -119,7 +133,7 @@ const periods = {
   "1Y": 365,
   All: Infinity,
 };
-function Tabs({ list, active, on }) {
+function Tabs({ list, active, on, children }) {
   return (
     <div className="tabs">
       {list.map((t) => (
@@ -132,6 +146,7 @@ function Tabs({ list, active, on }) {
           {t}
         </button>
       ))}
+      {children}
     </div>
   );
 }
@@ -288,6 +303,10 @@ function Ledger({ record, save, lock, close }) {
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
   }, [page]);
+  // Chosen dates belong to the page they were picked on.
+  useEffect(() => {
+    if (!modal) T((r) => (r.from ? "3M" : r));
+  }, [modal]);
   useEffect(() => {
     const sub = App.addListener("backButton", () => back());
     return () => {
@@ -557,22 +576,24 @@ function Ledger({ record, save, lock, close }) {
       document.removeEventListener("visibilitychange", resume);
     };
   }, [symbols.join(","), d.auto, demo, demo && page === "Markets"]);
-  const history = (a) => {
-    const earliest = a.map((x) => x.log[0].day).sort()[0] || today;
-    const days = Math.max(
-      0,
-      Math.min(
-        periods[range],
-        Math.round((Date.parse(today) - Date.parse(earliest)) / 86400000),
+  const history = (a, range) => {
+    const { from, to } = spanDays(
+        a.map((x) => x.log[0].day),
+        range.from ? range : periods[range],
+        today,
       ),
-    );
-    const n = Math.max(0, Math.min(days, 365));
+      days = (Date.parse(to) - Date.parse(from)) / DAY,
+      n = Math.min(days, 365);
     return Array.from({ length: n + 1 }, (_, i) => {
-      const day = date(n ? Math.round(days * (1 - i / n)) : 0);
+      const day = new Date(
+        Date.parse(from) + DAY * (n ? Math.round((days * i) / n) : 0),
+      )
+        .toISOString()
+        .slice(0, 10);
       return { day, v: total(a, day) };
     });
   };
-  const trend = history(items);
+  const trend = history(items, "3M");
   const rel = (v) => (
     <span className={v < 0 ? "neg" : "pos"}>
       {v < 0 ? <ArrowDownRight /> : <ArrowUpRight />}
@@ -594,12 +615,24 @@ function Ledger({ record, save, lock, close }) {
         ))}
     </div>
   );
-  const moved = (a) => {
-    const before = total(a, date(1)),
-      diff = total(a) - before;
+  const moved = (a, amount, from = date(1), to = today) => {
+    const before = total(a, from),
+      // Ignores leftovers of adding decimals.
+      raw = total(a, to) - before,
+      diff = Math.abs(raw) < 1e-6 ? 0 : raw,
+      share = before
+        ? pct((diff / Math.abs(before)) * 100)
+        : diff
+          ? "New"
+          : "0.00%";
     return (
       <span className={"badge " + (diff < 0 ? "neg" : diff > 0 ? "pos" : "")}>
-        {before ? pct((diff / Math.abs(before)) * 100) : diff ? "New" : "0.00%"}
+        {amount
+          ? (diff > 0 ? "+" : diff < 0 ? "−" : "") +
+            fmt(Math.abs(diff)) +
+            " · " +
+            share
+          : share}
       </span>
     );
   };
@@ -630,12 +663,19 @@ function Ledger({ record, save, lock, close }) {
             {modal?.kind === "group" &&
             selected.includes(i) &&
             total(selected) !== 0
-              ? ((100 * total([i])) / total(selected)).toFixed(1) +
-                "% of " +
-                i.cat
+              ? (i.cur !== base && !i.sym
+                  ? fmt(a.q * a.p, i.cur) + " · "
+                  : "") +
+                ((100 * total([i])) / total(selected)).toFixed(1) +
+                "%" +
+                (i.cur !== base && !i.sym
+                  ? ""
+                  : " of " + (modal.cat || modal.currency))
               : i.sym
                 ? i.sym + " · " + (hidden ? "••" : a.q) + " units"
-                : i.cat + " · " + i.cur}
+                : i.cat +
+                  " · " +
+                  (i.cur === base ? i.cur : fmt(a.q * a.p, i.cur))}
           </small>
         </div>
         <div className="right">
@@ -681,22 +721,42 @@ function Ledger({ record, save, lock, close }) {
       <button onClick={() => open({ kind: "import" })}>Import data</button>
     </section>
   );
-  const chart = (a, formatter = fmt, color = "#bb68fa") =>
-    a.length < 2 ? (
-      <p>
-        First balance recorded · {a[0].day}. A trend will appear with more
-        history.
-      </p>
-    ) : (
-      <>
-        <Chart data={a} fmt={formatter} color={color} />
-        <div className="row">
-          <small>{a[0].day}</small>
-          <small>{last(a).day}</small>
-        </div>
-        <Tabs list={Object.keys(periods)} active={range} on={T} />
-      </>
-    );
+  const chart = (a, formatter = fmt, color = "#bb68fa") => (
+    <>
+      {a.length < 2 ? (
+        <p>
+          {range.from
+            ? "Only one day to show. Choose a longer range."
+            : "First balance recorded. A trend will appear with more history."}
+        </p>
+      ) : (
+        <>
+          <Chart data={a} fmt={formatter} color={color} />
+          <div className="row">
+            <small>{dayText(a[0].day)}</small>
+            <small>{dayText(last(a).day)}</small>
+          </div>
+        </>
+      )}
+      <Tabs list={Object.keys(periods)} active={range} on={T}>
+        <button
+          type="button"
+          aria-label="Choose dates"
+          className={"pick" + (range.from ? " on" : "")}
+          onClick={async () => {
+            const dates = await ask({
+              title: "Choose dates",
+              dates: { from: a[0].day, to: last(a).day, max: today },
+              action: "Show",
+            });
+            if (dates) T(dates);
+          }}
+        >
+          <CalendarDays />
+        </button>
+      </Tabs>
+    </>
+  );
 
   const gain = sum(
     assets
@@ -765,9 +825,20 @@ function Ledger({ record, save, lock, close }) {
     toast,
     refresh: refreshAll,
   };
+  const points =
+      ["worth", "group", "detail"].includes(modal?.kind) &&
+      history(selected, range),
+    first = points && points[0].day,
+    final = points && last(points).day;
   const projection = forecast(total(selected), ...plan);
-  const reset = () => {
-    if (!confirm("Clear the sample portfolio and start your own ledger?"))
+  const reset = async () => {
+    if (
+      !(await ask({
+        title: "Start your own ledger?",
+        text: "This clears the sample portfolio.",
+        action: "Start fresh",
+      }))
+    )
       return false;
     update(
       { ...initial(false), pinnedCats: [], base, auto: d.auto, checked: 0 },
@@ -776,14 +847,42 @@ function Ledger({ record, save, lock, close }) {
     go("Overview");
     return true;
   };
-  const remove = () => {
-    if (confirm("Delete this item and all its records?")) {
-      change((d) => {
-        const next = forget(d, x.id);
-        return { ...next, items: next.items.filter((i) => i.id !== x.id) };
-      });
-      M(null);
-    }
+  /** The page an item was opened from, so finishing returns there. */
+  const origin = (...kinds) => {
+    let m = modal.previous;
+    while (m && !kinds.includes(m.kind)) m = m.previous;
+    return m || null;
+  };
+  const remove = async () => {
+    const saved = (d.tx || []).filter((t) => t.item === x.id).length;
+    if (
+      !(await ask({
+        title: "Delete " + x.name + "?",
+        text:
+          "Its balance history" +
+          (saved ? " and " + saved + " saved transactions" : "") +
+          " will be removed. This can't be undone.",
+        action: "Delete",
+        danger: true,
+      }))
+    )
+      return;
+    change((d) => deleteItem(d, x.id));
+    M(byCat(x.cat).some((i) => i !== x) ? origin("group") : null);
+    toast(x.name + " deleted");
+  };
+  const rename = async () => {
+    const name = await ask({
+      title: "Rename " + x.name,
+      input: x.name,
+      action: "Save",
+    });
+    if (!name || name === x.name) return;
+    change((d) => ({
+      ...d,
+      items: d.items.map((i) => (i.id === x.id ? { ...i, name } : i)),
+    }));
+    toast("Name saved");
   };
   const exportCSV = () =>
     download("ledger.csv", csvExport(d.items)).catch(() =>
@@ -806,7 +905,7 @@ function Ledger({ record, save, lock, close }) {
       );
     }
   }
-  function applyImport(merge) {
+  async function applyImport(merge) {
     const next = merge
       ? mergeLedger(d, modal.d)
       : { ...modal.d, auto: d.auto, profile: d.profile };
@@ -814,9 +913,12 @@ function Ledger({ record, save, lock, close }) {
       !merge &&
       !demo &&
       d.items.length &&
-      !confirm(
-        "Replace all balances and settings from your ledger? Export a backup first.",
-      )
+      !(await ask({
+        title: "Replace your ledger?",
+        text: "All current balances and settings are replaced. Export a backup first.",
+        action: "Replace",
+        danger: true,
+      }))
     )
       return;
     const imported = { d: next, quotes: merge ? quotes : {} };
@@ -825,9 +927,9 @@ function Ledger({ record, save, lock, close }) {
     go("Overview");
     toast("Import complete");
   }
-  function pick(feed) {
+  async function pick(feed) {
     if (modal.watchOnly) {
-      const demoReset = demo && reset();
+      const demoReset = demo && (await reset());
       if (demo && !demoReset) return;
       update(
         { watch: unique([...latest.current.d.watch, feed.sym]) },
@@ -839,10 +941,16 @@ function Ledger({ record, save, lock, close }) {
     }
     const existing =
       !demo && items.find((i) => i.sym === feed.sym && i.cur === feed.cur);
-    open({ kind: "edit", feed, id: existing?.id });
+    open({
+      kind: "edit",
+      feed,
+      id: existing?.id,
+      // Chosen from a category's own page.
+      cat: modal.into ? modal.cat : undefined,
+    });
   }
-  function done(item, feed) {
-    if (demo && !x && !reset()) return;
+  async function done(item, feed) {
+    if (demo && !x && !(await reset())) return;
     const current = latest.current;
     const records = x
       ? current.d.items.map((i) => (i.id === x.id ? item : i))
@@ -855,8 +963,11 @@ function Ledger({ record, save, lock, close }) {
       { items: records, ...extra },
       feed ? { ...current.quotes, [feed.sym]: feed } : current.quotes,
     );
-    if (item.sms) change((d) => setKnown(d, item.id, last(item.log).p));
-    M(null);
+    if (item.sms)
+      change((d) =>
+        setKnown(d, item.id, item.log.find((l) => l.day === today).p),
+      );
+    M(origin("group", "detail"));
     toast("Balance saved");
   }
   function planControls() {
@@ -912,7 +1023,14 @@ function Ledger({ record, save, lock, close }) {
             ),
         ),
       );
-      if (confirm("Replace your ledger with this backup?")) {
+      if (
+        await ask({
+          title: "Replace your ledger?",
+          text: "Everything saved now is replaced with this backup.",
+          action: "Replace",
+          danger: true,
+        })
+      ) {
         latest.current = { d: data.d, quotes: q };
         save(latest.current);
         go("Overview");
@@ -967,8 +1085,8 @@ function Ledger({ record, save, lock, close }) {
       {smsOff && !sync && <SmsHelp retry={refreshAll} />}
       {page === "Overview" && (
         <>
-          {linkedAccounts(d)
-            .filter((i) => i.sms.waiting.length || i.sms.low)
+          {items
+            .filter((i) => i.sms?.waiting.length || i.sms?.low)
             .map((i) => (
               <section key={i.id} className="notice">
                 <button
@@ -1010,7 +1128,7 @@ function Ledger({ record, save, lock, close }) {
             )}
             <strong>Net worth</strong>
             <h1>{figure(reading || pricing, fmt(net))}</h1>
-            <div className="sub">{moved(items)} today</div>
+            <div className="sub">{moved(items, true)} today</div>
           </button>
           {pinned.filter((c) => groups.includes(c)).map(category)}
           {fav.map((i) => (
@@ -1196,9 +1314,14 @@ function Ledger({ record, save, lock, close }) {
                 {d.profile?.[0]?.toUpperCase() || <UserRound />}
               </div>
               <button
-                onClick={() => {
-                  const name = prompt("Your display name", d.profile || "");
-                  if (name != null) update({ profile: name.trim() });
+                onClick={async () => {
+                  const name = await ask({
+                    title: "Your display name",
+                    input: d.profile || "",
+                    optional: true,
+                    action: "Save",
+                  });
+                  if (name !== false) update({ profile: name });
                 }}
               >
                 {d.profile || "Set your name"} <PenLine />
@@ -1360,7 +1483,10 @@ function Ledger({ record, save, lock, close }) {
               />
             )}
             {modal.kind === "edit" && (
-              <Editor {...{ x, modal, cats, units, base, done, toast }} />
+              <Editor
+                {...{ x, modal, cats, units, base, done, toast }}
+                names={demo ? [] : items.map((i) => i.name)}
+              />
             )}
             {modal.kind === "import" && (
               <>
@@ -1511,16 +1637,31 @@ function Ledger({ record, save, lock, close }) {
             {["worth", "group", "detail"].includes(modal.kind) && (
               <>
                 <div className="center">
-                  <h2>
+                  <h2 className={x ? "title" : ""}>
                     {x?.name ||
                       modal.cat ||
                       (modal.currency
                         ? currencyName(modal.currency)
                         : "Net worth")}
+                    {x && (
+                      <button aria-label="Rename" onClick={rename}>
+                        <PenLine />
+                      </button>
+                    )}
                   </h2>
                   <h1>{figure(pending(selected), fmt(total(selected)))}</h1>
-                  {moved(selected)}
-                  <small>Since yesterday</small>
+                  {moved(selected, true, first, final)}
+                  <small>
+                    {first === final
+                      ? final === today
+                        ? "First recorded today"
+                        : "On " + dayText(final)
+                      : final !== today
+                        ? dayText(first) + " to " + dayText(final)
+                        : first === date(1)
+                          ? "Since yesterday"
+                          : "Since " + dayText(first)}
+                  </small>
                 </div>
                 {!x && (
                   <Tabs
@@ -1531,7 +1672,7 @@ function Ledger({ record, save, lock, close }) {
                 )}
                 {mode === "History" ? (
                   chart(
-                    history(selected),
+                    points,
                     fmt,
                     x?.color ||
                       (modal.cat || x?.cat
@@ -1566,6 +1707,21 @@ function Ledger({ record, save, lock, close }) {
                       {bar(selected)}
                       {selected.map(row)}
                     </section>
+                    <button
+                      className="add"
+                      onClick={() =>
+                        open(
+                          modal.cat
+                            ? adding(modal.cat, selected)
+                            : { kind: "choose" },
+                        )
+                      }
+                    >
+                      <Plus />
+                      {modal.cat
+                        ? adding(modal.cat, selected).title
+                        : "Add balance"}
+                    </button>
                     {!modal.currency && (
                       <button onClick={() => open({ kind: "favorites" })}>
                         Edit favorites
@@ -1648,6 +1804,7 @@ function Ledger({ record, save, lock, close }) {
             )}
             {modal.kind === "smsreview" && x?.sms && <Review {...{ x, ctx }} />}
             {modal.kind === "smstx" && x && <Transactions {...{ x, ctx }} />}
+            {modal.kind === "addtx" && x && <AddTransaction {...{ x, ctx }} />}
             {modal.kind === "reconcile" && x?.sms && (
               <Reconcile {...{ x, modal, ctx }} />
             )}
@@ -1667,7 +1824,8 @@ function Ledger({ record, save, lock, close }) {
                 />
                 <p>
                   {x.sms
-                    ? "SMS alerts update these. To correct a past day, use Reconcile balance."
+                    ? (hasChats(x) ? "SMS alerts" : "Your transactions") +
+                      " update these. To correct a past day, use Reconcile balance."
                     : "Tap a record to edit it."}
                 </p>
                 <section>
@@ -1699,18 +1857,30 @@ function Ledger({ record, save, lock, close }) {
                         {!x.sms && x.log.length > 1 && (
                           <button
                             aria-label="Delete record"
-                            onClick={() => {
-                              if (confirm("Delete this record?"))
-                                update({
+                            onClick={async () => {
+                              if (
+                                await ask({
+                                  title: "Delete this record?",
+                                  text:
+                                    dayText(a.day) +
+                                    ". The balance before it applies instead.",
+                                  action: "Delete",
+                                  danger: true,
+                                })
+                              )
+                                change((d) => ({
+                                  ...d,
                                   items: d.items.map((i) =>
-                                    i === x
+                                    i.id === x.id
                                       ? {
-                                          ...x,
-                                          log: x.log.filter((v) => v !== a),
+                                          ...i,
+                                          log: i.log.filter(
+                                            (v) => v.day !== a.day,
+                                          ),
                                         }
                                       : i,
                                   ),
-                                });
+                                }));
                             }}
                           >
                             <X />
@@ -1763,7 +1933,16 @@ function Ledger({ record, save, lock, close }) {
                 {modal.index != null && (
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (
+                        !(await ask({
+                          title: "Delete this indicator?",
+                          text: "Your accounts stay as they are.",
+                          action: "Delete",
+                          danger: true,
+                        }))
+                      )
+                        return;
                       update({
                         metrics: d.metrics.filter((_, i) => i !== modal.index),
                       });
@@ -1825,7 +2004,16 @@ function Ledger({ record, save, lock, close }) {
                 {watch.includes(s) && (
                   <button
                     className="entry"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (
+                        !(await ask({
+                          title: "Remove " + s + "?",
+                          text: "It leaves your watchlist and its price alert is deleted.",
+                          action: "Remove",
+                          danger: true,
+                        }))
+                      )
+                        return;
                       const a = { ...alerts };
                       delete a[s];
                       update({
@@ -1872,8 +2060,17 @@ function Ledger({ record, save, lock, close }) {
                 {lock && (
                   <button
                     type="button"
-                    onClick={() => {
-                      update({}, quotes, null);
+                    onClick={async () => {
+                      if (
+                        !(await ask({
+                          title: "Remove the lock?",
+                          text: "Your ledger will be saved without encryption.",
+                          action: "Remove",
+                          danger: true,
+                        }))
+                      )
+                        return;
+                      update({}, latest.current.quotes, null);
                       M(null);
                     }}
                   >
@@ -1895,6 +2092,7 @@ function Ledger({ record, save, lock, close }) {
           }}
         />
       )}
+      <Sheet />
       {msg && <div className="toast">{msg}</div>}
     </main>
   );

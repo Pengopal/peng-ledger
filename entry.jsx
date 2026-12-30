@@ -24,6 +24,7 @@ import {
 import { quote, searchListings } from "./services";
 import { last, date } from "./ledger";
 import { currencyName, filterCurrencies } from "./currencies";
+import { ask } from "./sheet";
 export function Currency({ units, value, onChange, disabled }) {
   const ref = useRef(),
     [q, Q] = useState("");
@@ -120,6 +121,29 @@ const liabilities = [
     ["Other debt", MoreHorizontal, "Other Liability"],
   ],
 ];
+/** Opens the right form for one more item in a category. */
+export function adding(cat, items) {
+  const debt = items.length > 0 && items.every((i) => i.debt),
+    [label, , , filter] =
+      (debt ? liabilities : groups)
+        .flatMap(([, ...rows]) => rows)
+        .find((row) => row[2] === cat) || [],
+    market = items.length > 0 && items.every((i) => i.sym),
+    find = !debt && (filter || market);
+  return {
+    kind: find ? "find" : "edit",
+    into: true,
+    cat,
+    debt,
+    filter: filter || (market ? "All" : undefined),
+    label: label || "New " + (debt ? "debt" : "balance"),
+    title: find
+      ? "Add investment"
+      : cat === "Bank Accounts"
+        ? "Add bank account"
+        : "Add " + (label || cat).toLowerCase(),
+  };
+}
 export function Choose({ open, importFile }) {
   const [debt, D] = useState(false);
   return (
@@ -333,7 +357,7 @@ export function Finder({ filter, items, quotes, units, pick }) {
     </>
   );
 }
-export function Editor({ x, modal, cats, units, base, done, toast }) {
+export function Editor({ x, modal, names, cats, units, base, done, toast }) {
   const { feed, record } = modal,
     investment = !!(x?.investment || x?.sym || feed),
     a = record || (x && last(x.log));
@@ -350,7 +374,7 @@ export function Editor({ x, modal, cats, units, base, done, toast }) {
     "Global Stocks";
   const [category, K] = useState(cat);
   const label = x?.name || feed?.name || modal.label;
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault();
     const data = new FormData(e.target),
       get = (k) => String(data.get(k) || "").trim(),
@@ -359,7 +383,11 @@ export function Editor({ x, modal, cats, units, base, done, toast }) {
       !x?.sms &&
       x?.log.some((l) => l.day === day) &&
       record?.day !== day &&
-      !confirm("Replace the existing record for " + day + "?")
+      !(await ask({
+        title: "Replace the record for this day?",
+        text: day + " already has a balance.",
+        action: "Replace",
+      }))
     )
       return;
     const q = investment ? +get("amount") : 1,
@@ -371,11 +399,15 @@ export function Editor({ x, modal, cats, units, base, done, toast }) {
       ...(x?.log || []).filter((l) => l.day !== day && l !== record),
       { day, q, p, cost: +get("cost") },
     ].sort((l, r) => l.day.localeCompare(r.day));
+    const typed = get("name") || label,
+      // Keeps several cash balances apart in lists.
+      name =
+        !x && !investment && names.includes(typed) ? typed + " " + cur : typed;
     done(
       {
         ...x,
         id: x?.id || crypto.randomUUID(),
-        name: get("name") || label,
+        name,
         cur,
         cat: category === "__new" ? get("custom") || cat : category,
         sym: feed?.sym || x?.sym || "",
@@ -450,12 +482,16 @@ export function Editor({ x, modal, cats, units, base, done, toast }) {
         disabled={!!x || investment}
         onChange={C}
       />
+      {!x && modal.cat === "Cash" && (
+        <p>Hold several currencies? Add each one as its own cash balance.</p>
+      )}
       {x?.sms ? (
         <>
           <input type="hidden" name="day" value={date()} />
           <p>
-            New SMS alerts count from this balance. To correct an earlier date,
-            use Reconcile balance.
+            {x.sms.from.length ? "New SMS alerts" : "New transactions"} count
+            from this balance. To correct an earlier date, use Reconcile
+            balance.
           </p>
         </>
       ) : (

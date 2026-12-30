@@ -5,6 +5,8 @@ import {
   ChevronRight,
   CircleAlert,
   Inbox,
+  Plus,
+  Trash2,
   MessageSquareText,
   ReceiptText,
   RefreshCw,
@@ -15,20 +17,27 @@ import {
 import { Sms } from "./services";
 import { parseSms } from "./sms.js";
 import { position } from "./ledger.js";
+import { ask } from "./sheet";
 import {
+  addManual,
   dayOf,
   decide,
   drop,
   extend,
   fingerprint,
   forget,
+  hasChats,
   ingest,
   link,
   linked,
   pairs,
   preview,
   reconcile,
+  removeTx,
   setOwn,
+  similar,
+  single,
+  tally,
   txOf,
   undoReconcile,
 } from "./bank.js";
@@ -58,31 +67,16 @@ export const canLink = (x) => !x.sym && !x.investment && !x.debt;
 export function BankSection({ x, ctx }) {
   const { open, change, toast } = ctx;
   if (!canLink(x)) return null;
-  if (!x.sms)
-    return (
-      <section>
-        <button
-          className="entry"
-          onClick={() => open({ kind: "smslink", id: x.id, step: 1 })}
-        >
-          <MessageSquareText />
-          <div className="grow">
-            Auto-update from SMS
-            <small>Use your bank's text alerts</small>
-          </div>
-          <ChevronRight />
-        </button>
-      </section>
-    );
-  const waiting = x.sms.waiting.length;
+  const chats = hasChats(x),
+    waiting = x.sms?.waiting.length;
   return (
     <>
-      {x.sms.low && (
+      {x.sms?.low && (
         <section className="notice">
           <strong>This balance needs reconciling</strong>
           <p>
-            Your alerts take it below zero, so one is probably missing. The last
-            valid balance is shown.
+            Your transactions take it below zero, so one is probably missing.
+            The last valid balance is shown.
           </p>
         </section>
       )}
@@ -106,19 +100,27 @@ export function BankSection({ x, ctx }) {
           Transactions
           <ChevronRight />
         </button>
-        <button
-          className="entry"
-          onClick={() => open({ kind: "reconcile", id: x.id, step: 1 })}
-        >
-          <Scale />
-          Reconcile balance
-          <ChevronRight />
-        </button>
-        {x.sms.undo && (
+        {x.sms && (
           <button
             className="entry"
-            onClick={() => {
-              if (!confirm("Restore the balances from before you reconciled?"))
+            onClick={() => open({ kind: "reconcile", id: x.id, step: 1 })}
+          >
+            <Scale />
+            Reconcile balance
+            <ChevronRight />
+          </button>
+        )}
+        {x.sms?.undo && (
+          <button
+            className="entry"
+            onClick={async () => {
+              if (
+                !(await ask({
+                  title: "Undo last reconcile?",
+                  text: "The balances from before it are restored.",
+                  action: "Undo",
+                }))
+              )
                 return;
               change((d) => undoReconcile(d, x.id));
               toast("Previous balances restored");
@@ -130,12 +132,16 @@ export function BankSection({ x, ctx }) {
         )}
         <button
           className="entry"
-          onClick={() => open({ kind: "smslink", id: x.id, step: 0 })}
+          onClick={() =>
+            open({ kind: "smslink", id: x.id, step: chats ? 0 : 1 })
+          }
         >
           <MessageSquareText />
           <div className="grow">
-            SMS updates
-            <small>{x.sms.from.join(", ")}</small>
+            {chats ? "SMS updates" : "Auto-update from SMS"}
+            <small>
+              {chats ? x.sms.from.join(", ") : "Use your bank's text alerts"}
+            </small>
           </div>
           <ChevronRight />
         </button>
@@ -289,11 +295,14 @@ export function LinkSms({ x, modal, ctx }) {
         </button>
         <button
           className="neg"
-          onClick={() => {
+          onClick={async () => {
             if (
-              !confirm(
-                "Stop SMS updates? This removes the saved transactions for this account. Balances stay.",
-              )
+              !(await ask({
+                title: "Stop SMS updates?",
+                text: "Transactions from messages are removed. Balances and transactions you added stay.",
+                action: "Stop",
+                danger: true,
+              }))
             )
               return;
             change((d) => forget(d, x.id));
@@ -383,17 +392,19 @@ export function LinkSms({ x, modal, ctx }) {
     );
   const payments = read.filter((m) => m.r.kind === "payment"),
     unclear = read.filter((m) => m.r.kind === "review").length;
-  function save(e) {
+  async function save(e) {
     e.preventDefault();
     const data = new FormData(e.target),
       ends = String(data.get("ends") || "").match(/\d{3,4}\b/g) || [];
     if (sharing.length && !ends.length)
       return toast("Enter the last digits for this account");
     if (
-      x.sms &&
-      !confirm(
-        "Read the chosen chats again? Your answers and reconcile history for this account are replaced.",
-      )
+      hasChats(x) &&
+      !(await ask({
+        title: "Read these chats again?",
+        text: "Your answers, deleted messages and reconcile history for this account start over. Transactions you added stay.",
+        action: "Read again",
+      }))
     )
       return;
     const amount = +data.get("amount");
@@ -587,7 +598,16 @@ export function Review({ x, ctx }) {
                   <p>
                     {w.from} · {when(w.at)}
                   </p>
-                  <button onClick={() => change((d) => drop(d, x.id, w.id))}>
+                  <button
+                    onClick={async () =>
+                      (await ask({
+                        title: "Remove this from Review?",
+                        text: "If it was a payment, add it under Transactions.",
+                        action: "Remove",
+                        danger: true,
+                      })) && change((d) => drop(d, x.id, w.id))
+                    }
+                  >
                     Remove
                   </button>
                 </section>
@@ -601,7 +621,9 @@ export function Review({ x, ctx }) {
                       ? "Is this for " + x.name + "?"
                       : w.why === "Sent twice?"
                         ? "Same text again. A second payment?"
-                        : w.why}
+                        : w.why === "Already added?"
+                          ? "You added one like this. A second payment?"
+                          : w.why}
                   </strong>
                   <small>
                     {w.from} · {when(w.at)}
@@ -619,7 +641,7 @@ export function Review({ x, ctx }) {
                       defaultValue={r.amount}
                     />
                   </label>
-                  {!shared && w.why !== "Sent twice?" && (
+                  {!single(w.why) && (
                     <label className="entry">
                       Do the same for similar messages
                       <input type="checkbox" name="remember" />
@@ -649,17 +671,175 @@ export function Review({ x, ctx }) {
   );
 }
 
+/** What adding or deleting would do to the balance, in words. */
+const effect = (before, after, fmt, cur) =>
+  after.low
+    ? "The balance would go below zero, so the last valid one stays until you reconcile."
+    : after.balance === before.balance
+      ? "The balance stays at " + fmt(after.balance, cur) + "."
+      : "The balance changes from " +
+        fmt(before.balance, cur) +
+        " to " +
+        fmt(after.balance, cur) +
+        ".";
+export function AddTransaction({ x, ctx }) {
+  const { d, change, fmt, toast, back } = ctx,
+    [opened] = useState(() => {
+      const now = Date.now();
+      return {
+        day: dayOf(now),
+        time: new Date(now).toTimeString().slice(0, 5),
+      };
+    }),
+    [dir, setDir] = useState(-1),
+    [day, setDay] = useState(opened.day),
+    [time, setTime] = useState(opened.time),
+    [amount, setAmount] = useState("");
+  const at =
+      day === opened.day && time === opened.time
+        ? Date.now()
+        : new Date(day + "T" + (time || "12:00")).getTime(),
+    entry = { at, dir, amount: +amount, who: "" },
+    ready = +amount > 0 && at <= Date.now(),
+    before = tally(d, x.id),
+    after = ready && tally(addManual(d, x.id, entry), x.id);
+  async function save(e) {
+    e.preventDefault();
+    if (!(+amount > 0)) return toast("Enter the amount");
+    if (!(at <= Date.now())) return toast("Choose a time in the past");
+    const who = new FormData(e.target).get("who").trim();
+    if (after.low && !before.low)
+      return toast("That takes the balance below zero. Check it first.");
+    const [same] = similar(d, x.id, entry);
+    if (
+      same &&
+      !(await ask({
+        title: "Add it again?",
+        text:
+          "You already have " +
+          fmt(same.amount, same.cur) +
+          (same.who ? " · " + same.who : "") +
+          " on " +
+          when(same.at) +
+          ".",
+        action: "Add anyway",
+      }))
+    )
+      return;
+    change((d) => addManual(d, x.id, { ...entry, who }));
+    back();
+    toast("Transaction added");
+  }
+  return (
+    <form onSubmit={save}>
+      <h2>Add transaction</h2>
+      <div className="tabs">
+        {[
+          [-1, "Money out"],
+          [1, "Money in"],
+        ].map(([v, label]) => (
+          <button
+            key={v}
+            type="button"
+            className={dir === v ? "on" : ""}
+            aria-pressed={dir === v}
+            onClick={() => setDir(v)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <label>
+        Amount · {x.cur}
+        <input
+          required
+          type="number"
+          inputMode="decimal"
+          min="0"
+          step="any"
+          placeholder="0"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+        />
+      </label>
+      <label>
+        {dir > 0 ? "From" : "Paid to"} · optional
+        <input name="who" maxLength={60} autoComplete="off" />
+      </label>
+      <div className="answers">
+        <label className="grow">
+          Date
+          <input
+            type="date"
+            required
+            max={opened.day}
+            value={day}
+            onChange={(e) => setDay(e.target.value)}
+          />
+        </label>
+        <label className="grow">
+          Time
+          <input
+            type="time"
+            required
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
+          />
+        </label>
+      </div>
+      {after && (
+        <p>
+          {effect(before, after, fmt, x.cur)}
+          {after.balance === before.balance &&
+            !after.low &&
+            " You entered that balance after this date, so it already counts."}
+        </p>
+      )}
+      <button className="primary">Add transaction</button>
+    </form>
+  );
+}
+
 export function Transactions({ x, ctx }) {
-  const { d, change, fmt } = ctx,
+  const { d, change, fmt, open, toast } = ctx,
     [shown, setShown] = useState(60),
     [picked, setPicked] = useState(null);
   const list = txOf(d, x.id).sort((a, b) => b.at - a.at),
     suggested = pairs(d).filter((p) => p.some((t) => t.item === x.id)),
     name = (t) => d.items.find((i) => i.id === t.item)?.name;
+  const remove = async (t) => {
+    if (
+      !(await ask({
+        title: "Delete this transaction?",
+        text:
+          (t.dir > 0 ? "+" : "−") +
+          fmt(t.amount, t.cur) +
+          (t.who ? " · " + t.who : "") +
+          ". " +
+          effect(
+            tally(d, x.id),
+            tally(removeTx(d, x.id, t.id), x.id),
+            fmt,
+            x.cur,
+          ) +
+          (t.copy ? " Its message won't be counted again." : ""),
+        action: "Delete",
+        danger: true,
+      }))
+    )
+      return;
+    change((d) => removeTx(d, x.id, t.id));
+    toast("Transaction deleted");
+  };
   let day;
   return (
     <>
-      <h2>Transactions</h2>
+      <div className="row">
+        <h2>Transactions</h2>
+        <button onClick={() => open({ kind: "addtx", id: x.id })}>
+          <Plus /> Add
+        </button>
+      </div>
       {suggested.map(([out, into]) => (
         <section key={out.id} className="notice">
           <strong>Moved between your accounts?</strong>
@@ -681,7 +861,9 @@ export function Transactions({ x, ctx }) {
           </div>
         </section>
       ))}
-      {!list.length && <p>No transactions yet.</p>}
+      {!list.length && (
+        <p>No transactions yet. Add one, or link your bank's text alerts.</p>
+      )}
       {list.slice(0, shown).map((t) => {
         const heading = dayOf(t.at) !== day && (day = dayOf(t.at));
         return (
@@ -707,6 +889,7 @@ export function Transactions({ x, ctx }) {
                   <small>
                     {t.who ? t.type + " · " : ""}
                     {when(t.at).slice(-5)}
+                    {t.man ? " · Added by you" : ""}
                     {t.own ? " · Own transfer" : ""}
                     {t.off ? " · Left out" : ""}
                     {t.est ? " · Estimated " + fmt(t.value, x.cur) : ""}
@@ -733,6 +916,10 @@ export function Transactions({ x, ctx }) {
                       onChange={() => change((d) => setOwn(d, [t.id], !t.own))}
                     />
                   </label>
+                  <button className="entry neg" onClick={() => remove(t)}>
+                    <Trash2 />
+                    Delete transaction
+                  </button>
                 </>
               )}
             </section>
@@ -763,10 +950,9 @@ export function Reconcile({ x, modal, ctx }) {
       return toast("Choose a moment in the past. For today, add a time.");
     setBusy(true);
     try {
-      const { messages } = await Sms.read({
-        from: x.sms.from,
-        since: moment,
-      });
+      const { messages } = hasChats(x)
+        ? await Sms.read({ from: x.sms.from, since: moment })
+        : { messages: [] };
       // Older alerts only add to the saved list here. Balances wait for Yes.
       change((d) => extend(ingest(d, x.id, messages, rates).d, x.id, moment));
       go({
@@ -789,8 +975,8 @@ export function Reconcile({ x, modal, ctx }) {
       <form onSubmit={check}>
         <h2>Reconcile balance</h2>
         <p>
-          Enter a balance you know was right. Every alert since then is added up
-          to work out today's balance.
+          Enter a balance you know was right. Every transaction since then is
+          added up to work out today's balance.
         </p>
         {denied && <SmsHelp retry={() => setDenied(false)} />}
         <label>
@@ -822,7 +1008,7 @@ export function Reconcile({ x, modal, ctx }) {
           />
         </label>
         <button className="primary" disabled={busy}>
-          {busy ? "Reading messages…" : "Continue"}
+          {busy ? "Adding up…" : "Continue"}
         </button>
       </form>
     );
@@ -913,8 +1099,8 @@ export function Reconcile({ x, modal, ctx }) {
         ))}
       </details>
       <p>
-        Alerts deleted from this phone can't be found. Balances before{" "}
-        {when(at)} won't change.
+        {hasChats(x) && "Alerts deleted from this phone can't be found. "}
+        Balances before {when(at)} won't change.
       </p>
       {real !== null && (
         <label>
@@ -931,7 +1117,7 @@ export function Reconcile({ x, modal, ctx }) {
           {Math.abs(gap) >= 0.005 && (
             <small>
               {fmt(Math.abs(gap), x.cur)} {gap > 0 ? "more" : "less"} than your
-              alerts. It will be saved as an unlisted difference.
+              transactions. It will be saved as an unlisted difference.
             </small>
           )}
         </label>
