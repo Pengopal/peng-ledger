@@ -7,5 +7,5 @@ export function releaseInfo(r, current) {
     (a) => a.name === "Peng-Ledger-" + version + ".apk",
   );
   if (!/^sha256:[a-f0-9]{64}$/.test(asset?.digest)) throw Error();
-  return { version, sha: asset.digest.slice(7) };
+  return { version, sha: asset.digest.slice(7), size: asset.size };
 }

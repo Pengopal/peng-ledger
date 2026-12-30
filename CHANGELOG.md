@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0
+
+- Add your own transactions to any bank or cash account, and delete ones that are wrong. A deleted message is never counted again, and a message matching one you added asks first.
+- The change at the top of each page shows the amount as well as the percentage, and follows the period chosen on the chart. New periods: one day, and any dates you pick.
+- Stock charts show prices along the side and can use any dates you pick.
+- Each category page has an Add button, and balances in another currency show their own amount. Rename any account from its page.
+- Every delete asks first, in a clear pop-up.
+- Updates show a progress bar with the downloaded and total size.
+
 ## 1.2.4
 
 - Read alerts where the amount touches the currency, such as "PKR500.00 sent to".

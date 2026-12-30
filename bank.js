@@ -1,7 +1,10 @@
 import { parseSms } from "./sms.js";
 const DAY = 86400000;
 const SHARED = "Which account?",
-  REPEAT = "Sent twice?";
+  REPEAT = "Sent twice?",
+  MANUAL = "Already added?";
+// These ask about one message only, so an answer never applies to others.
+export const single = (why) => [SHARED, REPEAT, MANUAL].includes(why);
 export const dayOf = (ms) => {
   const d = new Date(ms);
   return [
@@ -34,7 +37,9 @@ const wording = (body) =>
       .trim(),
   );
 
-export const linked = (d) => d.items.filter((i) => i.sms && !i.archived);
+// An account with its own transactions but no chats has an empty `from`.
+export const hasChats = (item) => !!item.sms?.from.length;
+export const linked = (d) => d.items.filter((i) => hasChats(i) && !i.archived);
 export const txOf = (d, id) => (d.tx || []).filter((t) => t.item === id);
 const counted = (d, item) =>
   txOf(d, item.id)
@@ -59,34 +64,122 @@ export const caughtUp = (d, id) =>
     ? d
     : patch(d, id, (i) => ({ sms: { ...i.sms, reader: READER } }));
 /**
- * Adds transactions found late. The owner may already have covered one by
- * entering the real balance, so it comes out of that unlisted difference.
+ * The owner once entered the real balance, which left an unlisted difference.
+ * A transaction added before it comes out of that difference, and one deleted
+ * goes back in, so the balance they entered stays right.
  */
+function settleGap(tx, item, t, sign) {
+  const gap = tx
+    .filter(
+      (g) =>
+        g !== t &&
+        g.item === item.id &&
+        g.id.startsWith("gap-") &&
+        !g.off &&
+        t.at > item.sms.known.at &&
+        g.at >= t.at,
+    )
+    .sort((a, b) => a.at - b.at)[0];
+  if (!gap) return tx;
+  const left = round(gap.dir * gap.value - sign * t.dir * t.value),
+    value = Math.abs(left);
+  return tx.flatMap((g) =>
+    g !== gap
+      ? [g]
+      : left
+        ? [{ ...g, dir: Math.sign(left), amount: value, value }]
+        : [],
+  );
+}
 function addTx(d, item, fresh) {
   let tx = d.tx || [];
-  for (const t of fresh) {
-    const gap = tx
-      .filter(
-        (g) =>
-          g.item === item.id &&
-          g.id.startsWith("gap-") &&
-          !g.off &&
-          t.at > item.sms.known.at &&
-          g.at >= t.at,
-      )
-      .sort((a, b) => a.at - b.at)[0];
-    if (!gap) continue;
-    const left = round(gap.dir * gap.value - t.dir * t.value),
-      value = Math.abs(left);
-    tx = tx.flatMap((g) =>
-      g !== gap
-        ? [g]
-        : left
-          ? [{ ...g, dir: Math.sign(left), amount: value, value }]
-          : [],
-    );
-  }
+  for (const t of fresh) tx = settleGap(tx, item, t, 1);
   return [...tx, ...fresh];
+}
+const refKey = (t) => [t.ref, t.dir, t.amount].join();
+
+/** Lets an account without chats keep transactions, from its last record on. */
+function startBook(d, id) {
+  const item = d.items.find((i) => i.id === id);
+  if (item.sms) return d;
+  const today = dayOf(Date.now()),
+    record = item.log.findLast((l) => l.day <= today),
+    at = new Date((record?.day || today) + "T00:00").getTime();
+  return patch(d, id, () => ({
+    sms: {
+      from: [],
+      ends: [],
+      known: { at, amount: record ? round(record.q * record.p) : 0 },
+      since: at,
+      mark: at,
+      waiting: [],
+      skipped: [],
+    },
+  }));
+}
+/** A transaction the owner enters. Before the known balance it is only history. */
+export function addManual(d, id, { at, dir, amount, who }) {
+  const next = startBook(d, id),
+    item = next.items.find((i) => i.id === id);
+  return rebuild(
+    {
+      ...next,
+      tx: addTx(next, item, [
+        {
+          id: "own-" + crypto.randomUUID(),
+          item: id,
+          at: at + 1,
+          dir,
+          amount,
+          cur: item.cur,
+          value: amount,
+          type: dir > 0 ? "Money in" : "Money out",
+          who,
+          end: "",
+          ref: "",
+          man: true,
+        },
+      ]),
+    },
+    id,
+  );
+}
+/** Deletes a transaction for good: its message is not counted again. */
+export function removeTx(d, id, key) {
+  const item = d.items.find((i) => i.id === id),
+    t = (d.tx || []).find((t) => t.item === id && t.id === key);
+  if (!t) return d;
+  const tx = (t.off ? d.tx : settleGap(d.tx, item, t, -1)).filter(
+    (v) => v !== t,
+  );
+  return rebuild(
+    patch({ ...d, tx }, id, (i) => ({
+      sms: {
+        ...i.sms,
+        skipped: t.copy
+          ? [
+              ...i.sms.skipped,
+              key,
+              // Another chat may have reported the same payment.
+              ...(t.ref ? ["ref:" + refKey(t)] : []),
+            ]
+          : i.sms.skipped,
+      },
+    })),
+    id,
+  );
+}
+/** Similar transactions already saved within a day. */
+export const similar = (d, id, { at, dir, amount }) =>
+  txOf(d, id).filter(
+    (t) => t.dir === dir && t.value === amount && Math.abs(t.at - at) <= DAY,
+  );
+/** The balance from the known one and every counted transaction. */
+export function tally(d, id) {
+  const item = d.items.find((i) => i.id === id);
+  if (item.sms) return closings(d, item);
+  const l = item.log.findLast((l) => l.day <= dayOf(Date.now()));
+  return { balance: l ? round(l.q * l.p) : 0, low: false };
 }
 
 /** Daily closing balances from the known balance. Days before it stay as they are. */
@@ -146,9 +239,12 @@ export function ingest(d, id, messages, rates) {
     seen = new Set([...mine.map((t) => t.id), ...item.sms.skipped]),
     asked = new Map(item.sms.waiting.map((w) => [w.id, w.why])),
     settled = new Set(),
-    refs = new Set(
-      mine.filter((t) => t.ref).map((t) => [t.ref, t.dir, t.amount].join()),
-    ),
+    refs = new Set([
+      ...mine.filter((t) => t.ref).map(refKey),
+      ...item.sms.skipped
+        .filter((k) => k.startsWith("ref:"))
+        .map((k) => k.slice(4)),
+    ]),
     sharing = linked(d).filter(
       (i) => i.id !== id && i.sms.from.some((f) => item.sms.from.includes(f)),
     );
@@ -163,7 +259,7 @@ export function ingest(d, id, messages, rates) {
     if (!item.sms.from.includes(m.from)) continue;
     mark = Math.max(mark, m.at);
     const key = fingerprint(m);
-    if (seen.has(key) || [SHARED, REPEAT].includes(asked.get(key))) continue;
+    if (seen.has(key) || single(asked.get(key))) continue;
     seen.add(key);
     if (asked.has(key)) settled.add(key);
     let r = parseSms(m.body, codes);
@@ -195,12 +291,26 @@ export function ingest(d, id, messages, rates) {
       waiting.push({ id: key, at: m.at, from: m.from, why: r.reason });
       continue;
     }
-    const ref = [r.ref, r.dir, r.amount].join();
+    const ref = refKey(r);
     if (r.ref && refs.has(ref)) continue;
     if (r.ref) refs.add(ref);
     // Networks sometimes deliver one text twice.
     if (copies.get(copyOf(m))?.some((at) => Math.abs(at - m.at) < 3600000)) {
       waiting.push({ id: key, at: m.at, from: m.from, why: REPEAT });
+      continue;
+    }
+    // The owner may have entered this payment before its message was read.
+    if (
+      mine.some(
+        (t) =>
+          t.man &&
+          t.dir === r.dir &&
+          t.amount === r.amount &&
+          t.cur === r.cur &&
+          Math.abs(t.at - m.at) <= DAY,
+      )
+    ) {
+      waiting.push({ id: key, at: m.at, from: m.from, why: MANUAL });
       continue;
     }
     const t = toTx(item, m, r, rates);
@@ -251,7 +361,7 @@ export function decide(d, id, m, answer, amount, cur, rates, remember) {
         : i,
     ),
   };
-  if (remember && ![SHARED, REPEAT].includes(why))
+  if (remember && !single(why))
     next.smsRules = { ...d.smsRules, [wording(m.body)]: answer };
   if (answer === "ignore") return next;
   const r = parseSms(m.body, new Set(Object.keys(rates))),
@@ -277,10 +387,12 @@ export const extend = (d, id, at) =>
   patch(d, id, (i) => ({
     sms: { ...i.sms, since: Math.min(i.sms.since, at) },
   }));
+// Reading chats again, or stopping, keeps what the owner entered.
+const kept = (id) => (t) => t.item !== id || t.man;
 export function link(d, id, { from, ends, amount, since }) {
   const now = Date.now();
   return rebuild(
-    patch({ ...d, tx: (d.tx || []).filter((t) => t.item !== id) }, id, () => ({
+    patch({ ...d, tx: (d.tx || []).filter(kept(id)) }, id, () => ({
       sms: {
         from,
         ends,
@@ -428,9 +540,32 @@ export const setOwn = (d, ids, own) => ({
   ...d,
   tx: d.tx.map((t) => (ids.includes(t.id) ? { ...t, own } : t)),
 });
+/** Stops reading chats. Balances and the owner's own transactions stay. */
 export function forget(d, id) {
+  const tx = (d.tx || []).filter(kept(id)),
+    // The balance already includes all of them, even if a clock ran ahead.
+    now = Math.max(Date.now(), ...txOf({ tx }, id).map((t) => t.at));
   return {
-    ...patch(d, id, () => ({ sms: undefined })),
-    tx: (d.tx || []).filter((t) => t.item !== id),
+    ...patch(d, id, (i) => {
+      if (!tx.some((t) => t.item === id)) return { sms: undefined };
+      const l = i.log.findLast((l) => l.day <= dayOf(now));
+      return {
+        sms: {
+          from: [],
+          ends: [],
+          known: { at: now, amount: l ? round(l.q * l.p) : 0 },
+          since: i.sms.since,
+          mark: now,
+          waiting: [],
+          skipped: [],
+        },
+      };
+    }),
+    tx,
   };
 }
+export const deleteItem = (d, id) => ({
+  ...d,
+  items: d.items.filter((i) => i.id !== id),
+  ...(d.tx && { tx: d.tx.filter((t) => t.item !== id) }),
+});

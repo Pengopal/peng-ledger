@@ -6,6 +6,27 @@ export const windows = {
   "1Y": ["1y", "1d"],
   "5Y": ["5y", "1wk"],
 };
+/** Yahoo's range for two chosen days, with detail that suits its length. */
+export function between(from, to, today) {
+  const start = Date.parse(from),
+    end = Date.parse(to) + 86400000,
+    days = (end - start) / 86400000,
+    // Short intervals exist only for recent weeks.
+    recent = Date.parse(today) - start < 50 * 86400000;
+  return {
+    query: "period1=" + start / 1000 + "&period2=" + end / 1000,
+    interval:
+      recent && days <= 2
+        ? "5m"
+        : recent && days <= 7
+          ? "15m"
+          : days <= 800
+            ? "1d"
+            : days <= 3000
+              ? "1wk"
+              : "1mo",
+  };
+}
 export function readSeries(raw, symbol, currency) {
   const data = raw.chart.result[0],
     meta = data.meta,
@@ -14,7 +35,7 @@ export function readSeries(raw, symbol, currency) {
   if (meta.symbol !== symbol || unit !== currency)
     throw Error("Listing mismatch");
   const scale = unit === meta.currency ? 1 : 100;
-  const points = data.timestamp
+  const points = (data.timestamp || [])
     .map((t, i) => {
       const price = (field) =>
         values[field]?.[i] > 0 ? values[field][i] / scale : null;

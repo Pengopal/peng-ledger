@@ -4,6 +4,7 @@ import { App } from "@capacitor/app";
 import { Download } from "lucide-react";
 import { releaseInfo } from "./release.js";
 const installer = registerPlugin("Installer");
+const mb = (bytes) => (bytes / 1e6).toFixed(1);
 export default function Updates({ settings }) {
   const [version, V] = useState(""),
     [next, N] = useState(),
@@ -36,13 +37,13 @@ export default function Updates({ settings }) {
   }
   useEffect(() => {
     check(false);
-    const sub = installer.addListener("progress", (e) => P(e.percent));
+    const sub = installer.addListener("progress", P);
     return () => {
       sub.then((s) => s.remove());
     };
   }, []);
   async function install() {
-    P(0);
+    P({ done: 0, total: next.size });
     M("");
     try {
       await installer.install(next);
@@ -52,6 +53,10 @@ export default function Updates({ settings }) {
       P(null);
     }
   }
+  const share =
+    progress?.total > 0
+      ? Math.min(100, Math.floor((100 * progress.done) / progress.total))
+      : 0;
   return settings || next ? (
     <section>
       <div className="row">
@@ -65,7 +70,7 @@ export default function Updates({ settings }) {
           onClick={next ? install : () => check(true)}
         >
           {progress !== null ? (
-            progress + "%"
+            share + "%"
           ) : next ? (
             <>
               <Download /> Update
@@ -75,7 +80,29 @@ export default function Updates({ settings }) {
           )}
         </button>
       </div>
-      <small>{message}</small>
+      {progress ? (
+        <>
+          <div
+            className="download"
+            role="progressbar"
+            aria-label="Update download"
+            aria-valuenow={share}
+          >
+            <div style={{ width: share + "%" }} />
+          </div>
+          <small>
+            {share === 100
+              ? "Checking the file, then Android asks you to install"
+              : mb(progress.done) +
+                (progress.total > 0 ? " of " + mb(progress.total) : "") +
+                " MB"}
+          </small>
+        </>
+      ) : (
+        <small>
+          {message || (next?.size > 0 ? mb(next.size) + " MB download" : "")}
+        </small>
+      )}
     </section>
   ) : null;
 }

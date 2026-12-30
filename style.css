@@ -894,3 +894,115 @@ article .actions {
 .flow input[type="number"] {
   background: #0000003d;
 }
+
+/* Pop-ups for confirming, renaming and picking dates. */
+.sheet {
+  inset: 0;
+  margin: auto;
+  width: calc(100% - 40px);
+  max-width: 400px;
+  height: fit-content;
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  padding: 0;
+  border-radius: 24px;
+  background: #26262c;
+}
+.sheet[open] {
+  animation: rise 0.18s ease-out;
+}
+.sheet::backdrop {
+  background: #000000b3;
+}
+.sheet form {
+  padding: 20px;
+}
+.sheet h3 {
+  margin: 0;
+}
+.sheet p {
+  font-size: 14px;
+  margin-bottom: 0;
+}
+.sheet input {
+  margin-top: 14px;
+  margin-bottom: 0;
+  background: #34343c;
+}
+.sheet label {
+  flex: 1;
+  min-width: 0;
+  margin-top: 14px;
+}
+.sheet label input {
+  margin-top: 6px;
+  padding-inline: 10px;
+  font-size: 14px;
+}
+.sheet .answers:last-child {
+  margin-top: 20px;
+}
+.sheet .answers button {
+  min-height: 48px;
+  background: #3a3a42;
+  color: var(--ink);
+}
+.sheet .answers .go {
+  background: var(--accent);
+  color: white;
+}
+.sheet .answers .danger {
+  background: #c22f4e;
+  color: white;
+}
+.title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.title button {
+  width: 42px;
+  margin-right: -46px;
+}
+.title svg {
+  width: 17px;
+}
+.tabs .pick {
+  flex: none;
+  width: 38px;
+}
+.tabs .pick svg {
+  width: 17px;
+}
+.plot text {
+  fill: #a9b4c9;
+  font-size: 10px;
+  font-weight: 600;
+}
+.add {
+  width: 100%;
+  background: #16436d;
+  color: #a9d7ff;
+  border-radius: 17px;
+  min-height: 50px;
+  margin-bottom: 12px;
+}
+.download {
+  height: 8px;
+  border-radius: 8px;
+  background: #3a3a42;
+  overflow: hidden;
+  margin: 8px 0 10px;
+}
+.download div {
+  height: 100%;
+  border-radius: 8px;
+  background: var(--accent);
+  transition: width 0.2s linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet[open] {
+    animation: none;
+  }
+}

@@ -1,16 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  addManual,
   caughtUp,
   dayOf,
   decide,
   extend,
   fingerprint,
+  forget,
   ingest,
   link,
   pairs,
   preview,
   reconcile,
+  removeTx,
   setKnown,
   sinceMark,
   undoReconcile,
@@ -285,4 +288,64 @@ test("an answer for amounts without a currency uses the account's", () => {
   d = ingest(d, "a", list, rates).d;
   assert.equal(balance(d), 5000);
   assert.ok(valid(d, rates));
+});
+
+test("a deleted alert stays deleted, even when another chat repeats it", () => {
+  const id = (from, at) =>
+    sms("PKR 100 was charged at SHOP. Txn ID 555123", at, from);
+  const list = [id("6222", now + 1000), id("8222", now + 2000)];
+  let d = ingest(start(), "a", list, rates).d;
+  assert.equal(balance(d), 900);
+  d = removeTx(d, "a", d.tx[0].id);
+  assert.equal(balance(d), 1000);
+  assert.equal(ingest(d, "a", list, rates).d, d);
+  assert.ok(valid(d, rates));
+});
+
+test("the owner's transactions work without chats, and update later days only", () => {
+  const cash = { at: noon(2), dir: -1, amount: 20, who: "Shop" };
+  let d = addManual(ledger(account()), "a", cash);
+  assert.equal(balance(d), 30);
+  assert.equal(d.items[0].log[0].p, 50);
+  assert.ok(valid(d, rates));
+  const first = d.tx[0].id;
+  d = addManual(d, "a", { ...cash, at: noon(50) });
+  assert.equal(balance(d), 30, "before the first record it is only history");
+  assert.equal(balance(removeTx(d, "a", first)), 50);
+  // Entering a real balance wins over everything before it.
+  d = setKnown(d, "a", 70, noon(1));
+  assert.equal(balance(removeTx(d, "a", first)), 70);
+});
+
+test("an alert for a payment already added by hand asks before counting", () => {
+  let d = addManual(start(), "a", {
+    at: now + 1000,
+    dir: -1,
+    amount: 100,
+    who: "",
+  });
+  assert.equal(balance(d), 900);
+  const m = paid(100, now + 5000);
+  d = ingest(d, "a", [m], rates).d;
+  assert.equal(balance(d), 900);
+  assert.equal(d.items[0].sms.waiting.length, 1);
+  assert.equal(ingest(d, "a", [m], rates).d, d);
+  const yes = decide(d, "a", m, "out", 100, "PKR", rates, false);
+  assert.equal(balance(yes), 800);
+  // Stopping SMS keeps the balance and what the owner added.
+  d = forget(d, "a");
+  assert.equal(d.tx.length, 1);
+  assert.equal(balance(d), 900);
+  d = addManual(d, "a", { at: now + 9000, dir: 1, amount: 5, who: "" });
+  assert.equal(balance(d), 905);
+});
+
+test("deleting a payment before an entered balance keeps that balance", () => {
+  let d = ingest(start(), "a", [paid(100, now - 1000)], rates).d;
+  d = reconcile(d, "a", noon(5), 1000, new Set(), 850);
+  assert.equal(balance(d), 850);
+  const t = d.tx.find((t) => t.copy);
+  d = removeTx(d, "a", t.id);
+  assert.equal(balance(d), 850);
+  assert.equal(d.tx[0].value, 150);
 });

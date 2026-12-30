@@ -35,16 +35,16 @@ public class Installer extends Plugin {
                 c.setConnectTimeout(15000); c.setReadTimeout(30000);
                 MessageDigest sha=MessageDigest.getInstance("SHA-256");
                 try(InputStream in=c.getInputStream(); OutputStream out=new FileOutputStream(file)){
-                    int size=c.getContentLength(),n,total=0,progress=-1;
+                    int size=c.getContentLength(),n,total=0,sent=0;
                     byte[] buf=new byte[32768];
                     while((n=in.read(buf))!=-1){
                         total+=n;
                         if(total>150000000) throw new IOException();
                         sha.update(buf,0,n); out.write(buf,0,n);
-                        int pct=(int)(total*100L/Math.max(1,size));
-                        if(size>0 && pct!=progress){
-                            progress=pct;
-                            JSObject event=new JSObject(); event.put("percent",pct);
+                        // About a hundred steps, or every 100 KB when the size is unknown.
+                        if(total-sent>=(size>0?size/100:100000) || total==size){
+                            sent=total;
+                            JSObject event=new JSObject(); event.put("done",total); event.put("total",size);
                             notifyListeners("progress",event);
                         }
                     }

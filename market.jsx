@@ -1,17 +1,42 @@
 import React, { useState, useEffect } from "react";
-import { CandlestickChart, ChartLine, ChartColumn } from "lucide-react";
+import {
+  CalendarDays,
+  CandlestickChart,
+  ChartLine,
+  ChartColumn,
+} from "lucide-react";
 import Logo from "./logo";
 import { getSeries } from "./services";
 import { windows, movingAverage } from "./series";
-import { last } from "./ledger";
+import { date, last } from "./ledger";
+import { ask } from "./sheet";
 
 const tint = (v) => (v >= 0 ? "#21d4af" : "#ff527f");
 const compact = (n) =>
   n == null
     ? "—"
     : n.toLocaleString("en", { notation: "compact", maximumFractionDigits: 2 });
+const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+const long = (day) =>
+  new Date(day).toLocaleDateString("en-GB", {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+/** Axis labels with just enough decimals to tell the lines apart. */
+const scale = (v, step) =>
+  Math.abs(v) >= 1e6
+    ? compact(v)
+    : v.toLocaleString("en", {
+        maximumFractionDigits: Math.min(
+          8,
+          Math.max(0, Math.ceil(1 - Math.log10(step))),
+        ),
+      });
 const percent = (n) => (n > 0 ? "+" : "") + n.toFixed(2) + "%";
 export default function Market({ symbol, quote, fmt, hidden }) {
+  // A preset name, or { from, to } for chosen dates.
   const [range, R] = useState("1M"),
     [loaded, L] = useState(null),
     [retry, T] = useState(0);
@@ -27,17 +52,22 @@ export default function Market({ symbol, quote, fmt, hidden }) {
       .then((r) => {
         if (live) L({ ...r, range });
       })
-      .catch(() => {
-        if (live) L({ range, failed: true });
+      .catch((e) => {
+        if (live) L({ range, failed: true, none: e.message === "No prices" });
       });
     return () => {
       live = false;
     };
   }, [symbol, quote.cur, range, retry]);
   const data = loaded?.range === range ? loaded : null;
-  const fallback = quote.points
-    .slice(-22)
-    .map((a) => ({ p: a.p, time: Date.parse(a.day) }));
+  const custom = !!range.from,
+    name = custom ? long(range.from) + " to " + long(range.to) : range;
+  const inside = custom
+    ? quote.points.filter((a) => a.day >= range.from && a.day <= range.to)
+    : [];
+  const fallback = (inside.length ? inside : quote.points.slice(-22)).map(
+    (a) => ({ p: a.p, time: Date.parse(a.day) }),
+  );
   const points = data?.points || fallback;
   const n = points.length,
     end = last(points),
@@ -52,7 +82,9 @@ export default function Market({ symbol, quote, fmt, hidden }) {
     low = Math.min(...points.map((b) => b.low || b.p));
   const span = high - low || high * 0.01;
   const maxVol = Math.max(...points.map((p) => p.volume || 0));
-  const width = 324 / n,
+  // The right edge is kept for the price labels.
+  const plot = hidden ? 332 : 286,
+    width = (plot - 8) / n,
     x = (i) => 6 + width * (i + 0.5),
     y = (v) => 14 + 171 * ((high - v) / span + (high === low ? 0.5 : 0));
   const coords = (prices) =>
@@ -67,7 +99,8 @@ export default function Market({ symbol, quote, fmt, hidden }) {
     color: ["#ff9b4c", "#ffd04c", "#b78aff"][i],
     values: movingAverage(points, days),
   }));
-  const intraday = data?.points && ["1D", "5D"].includes(range);
+  const intraday = !!data?.intraday,
+    years = end.time - points[0].time > 400 * 86400000;
   const dateOf = (b) =>
     new Date(b.time).toLocaleString("en-US", {
       timeZone: intraday ? data.zone : "UTC",
@@ -121,7 +154,9 @@ export default function Market({ symbol, quote, fmt, hidden }) {
             {move > 0 ? "+" : ""}
             {price(move)} ({percent((move / start) * 100)})
           </strong>
-          <small>{data?.points ? range : "Saved daily"}</small>
+          <small>
+            {data?.points ? (custom ? "Chosen dates" : range) : "Saved daily"}
+          </small>
         </div>
         <div className="chart-tools">
           <button
@@ -181,12 +216,21 @@ export default function Market({ symbol, quote, fmt, hidden }) {
             </linearGradient>
           </defs>
           {[14, 71, 128, 185].map((h) => (
-            <path
-              key={h}
-              d={"M4 " + h + " H332"}
-              stroke="#ffffff24"
-              strokeDasharray="3 4"
-            />
+            <g key={h}>
+              <path
+                d={"M4 " + h + " H" + plot}
+                stroke="#ffffff24"
+                strokeDasharray="3 4"
+              />
+              {!hidden && (
+                <text x="334" y={h + 3.5} textAnchor="end">
+                  {scale(
+                    high - ((h - 14) / 171 - (high === low ? 0.5 : 0)) * span,
+                    span / 3,
+                  )}
+                </text>
+              )}
+            </g>
           ))}
           {showCandles ? (
             points.map((b, i) => (
@@ -245,7 +289,7 @@ export default function Market({ symbol, quote, fmt, hidden }) {
               />
             ))}
           <path
-            d={"M" + x(idx) + " 3 V196 M2 " + y(bar.p) + " H334"}
+            d={"M" + x(idx) + " 3 V196 M2 " + y(bar.p) + " H" + plot}
             stroke="#ffffff66"
             strokeDasharray="3 4"
           />
@@ -256,9 +300,9 @@ export default function Market({ symbol, quote, fmt, hidden }) {
             <small key={i}>
               {new Date(b.time).toLocaleString("en-US", {
                 timeZone: intraday ? data.zone : "UTC",
-                ...(intraday && range === "1D"
+                ...(intraday && (range === "1D" || range.from === range.to)
                   ? { hour: "numeric", minute: "2-digit" }
-                  : range === "5Y"
+                  : years
                     ? { month: "short", year: "numeric" }
                     : { month: "short", day: "numeric" }),
               })}
@@ -279,12 +323,35 @@ export default function Market({ symbol, quote, fmt, hidden }) {
               {k}
             </button>
           ))}
+          <button
+            aria-label="Choose dates"
+            className={custom ? "on" : ""}
+            onClick={async () => {
+              const dates = await ask({
+                title: "Choose dates",
+                dates: {
+                  from: dayOf(points[0].time),
+                  to: dayOf(end.time),
+                  max: date(),
+                },
+                action: "Show",
+              });
+              if (dates) R(dates);
+            }}
+          >
+            <CalendarDays />
+          </button>
         </div>
         {!data ? (
-          <small>Loading {range}…</small>
+          <small>Loading {name}…</small>
+        ) : data.none ? (
+          <small>
+            No prices from {name}. Markets may have been closed. Showing saved
+            prices.
+          </small>
         ) : data.failed ? (
           <button onClick={() => T(retry + 1)}>
-            Showing cached prices · Retry {range}
+            Showing cached prices · Retry {name}
           </button>
         ) : (
           <small>

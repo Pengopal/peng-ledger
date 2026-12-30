@@ -10,6 +10,8 @@ import {
   parseQuote,
 } from "./ledger.js";
 import { releaseInfo } from "./release.js";
+import { spanDays } from "./ledger.js";
+import { between } from "./series.js";
 import rates from "./rates.json" with { type: "json" };
 const stock = {
   sym: "AAPL",
@@ -225,4 +227,29 @@ test("a stalled request gives up, a finished one passes through", async () => {
   await assert.rejects(within(new Promise(() => {}), 20));
   await assert.rejects(within(Promise.reject(Error("offline")), 1000));
   assert.equal(await within(Promise.resolve(5), 1000), 5);
+});
+
+test("chart periods stay inside the records and accept chosen dates", () => {
+  const starts = ["2026-01-10", "2025-06-01"],
+    today = "2026-03-31";
+  assert.deepEqual(spanDays(starts, 30, today), {
+    from: "2026-03-01",
+    to: today,
+  });
+  assert.equal(spanDays(starts, Infinity, today).from, "2025-06-01");
+  assert.deepEqual(
+    spanDays(starts, { from: "2024-01-01", to: "2025-12-31" }, today),
+    { from: "2025-06-01", to: "2025-12-31" },
+  );
+  assert.deepEqual(
+    spanDays(starts, { from: "2020-01-01", to: "2020-02-01" }, today),
+    { from: "2020-02-01", to: "2020-02-01" },
+  );
+  assert.deepEqual(spanDays([], 90, today), { from: today, to: today });
+  assert.equal(between("2026-03-30", "2026-03-31", today).interval, "5m");
+  assert.equal(between("2025-03-30", "2025-03-31", today).interval, "1d");
+  assert.equal(
+    between("2015-01-01", "2026-01-01", today).query,
+    "period1=1420070400&period2=1767312000",
+  );
 });
