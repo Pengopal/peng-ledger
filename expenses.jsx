@@ -118,16 +118,27 @@ function Bars({ list, view, setView, show, ctx }) {
     if (!placed.current || at < left || at > left + 5)
       el.scrollTo({
         left: (at - (at > months.length - 4 ? 5 : 3)) * w,
-        behavior: placed.current ? "smooth" : "instant",
+        behavior:
+          placed.current &&
+          !matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "smooth"
+            : "instant",
       });
     placed.current = true;
     setFirst(Math.round(el.scrollLeft / w));
   }, [roll, view.from, months.length]);
   if (months.length < 2) return null;
   const turn = (e) => {
-    const move = e.changedTouches[0].clientX - (start.current ?? 0);
+    if (!start.current) return;
+    const move = e.changedTouches[0].clientX - start.current.x;
+    const vertical = Math.abs(e.changedTouches[0].clientY - start.current.y);
     start.current = null;
-    if (view.type !== "year" || Math.abs(move) < 50) return;
+    if (
+      view.type !== "year" ||
+      Math.abs(move) < vertical * 1.5 ||
+      Math.abs(move) < 50
+    )
+      return;
     const next = step(view, move > 0 ? -1 : 1);
     if (next.from <= today && next.to >= since) setView({ ...view, ...next });
   };
@@ -140,7 +151,9 @@ function Bars({ list, view, setView, show, ctx }) {
           ? (e) => setFirst(Math.round(e.currentTarget.scrollLeft / width()))
           : undefined
       }
-      onTouchStart={(e) => (start.current = e.touches[0].clientX)}
+      onTouchStart={(e) =>
+        (start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })
+      }
       onTouchEnd={turn}
     >
       {months.map((m) => {
@@ -738,6 +751,11 @@ export function Expenses({ ctx }) {
             onChange={() => setView({ ...view, once: !view.once })}
           />
         </label>
+        <button className="entry" onClick={() => open({ kind: "repairs" })}>
+          <Search />
+          Fix payment details
+          <ChevronRight />
+        </button>
         <button className="entry" onClick={() => open({ kind: "x-set" })}>
           <Settings2 />
           Categories & names
@@ -1012,6 +1030,7 @@ function Find({ ctx }) {
           e.name,
           e.shopName,
           e.t?.who,
+          e.t?.identity?.name,
           e.kind === "spend"
             ? categoryOf(d, e.cat).name
             : outside.find((o) => o.id === e.kind)?.name,
@@ -1322,7 +1341,19 @@ function PaymentPage({ modal, ctx }) {
         <small>
           {dayText(e.day)} · {item?.name}
         </small>
+        {e.t?.identity && e.t.identity.name !== e.name && (
+          <small>Identified as {e.t.identity.name}</small>
+        )}
         {e.t?.who && e.t.who !== e.name && <small>Bank text: {e.t.who}</small>}
+        {e.t?.copy && (
+          <button
+            className="entry"
+            onClick={() => open({ kind: "repairs", eid: e.t.id })}
+          >
+            Fix payment details
+            <ChevronRight />
+          </button>
+        )}
         {e.refund && <small>Money back. It lowers this category.</small>}
         {e.refunded && <small>This payment was refunded.</small>}
         {kindText[e.kind] && <small>{kindText[e.kind]}</small>}

@@ -30,6 +30,7 @@ Your savings might be in rupees, your stock portfolio in dollars and your credit
 | Screen | What you can do |
 | --- | --- |
 | Home | See net worth, favorites, categories and currencies on one page. Choose what appears and in which order. |
+| Activity | Search payments across accounts and cash by name, amount, date or category. Swipe a row or tap it for details. Hold an eligible payment to select several and choose a category. |
 | Expenses | Swipe through months, or choose a year or any dates. See spending by category and by shop, for all accounts and cash or only some, and search every payment. |
 | Subscriptions | Regular payments are found for you. Set each as monthly, every 3 months, yearly or any number of months. |
 | Reports | Save a period as a report, untick categories or payments to leave them out, or share it as a PDF. |
@@ -48,11 +49,23 @@ Peng Ledger can read bank alerts, so it declares Android's SMS permission. In so
 ## Getting started
 
 1. Explore the fictional portfolio, then choose **Start fresh**. Tap the profile icon and choose **Display currency**. Search by name or code.
-2. Tap **+** and choose an account type. Enter positive balances for debts. For investments, search by company or ticker, select the correct exchange and enter total units. The app verifies the listing online and fills in its price and currency. Average cost is optional under **More options**.
+2. On **Home**, tap **Add → Account or asset** and choose an account type. Enter positive balances for debts. For investments, search by company or ticker, select the correct exchange and enter total units. The app verifies the listing online and fills in its price and currency. Average cost is optional under **More options**.
 3. Tap a holding to update its balance, star it or review history. Each day stores one closing balance per item. Saving again on the same date replaces that balance.
-4. On **Home**, open **Watchlist & price alerts** and tap a symbol. Switch between line and candlestick charts, select a range from one day to five years, or drag to inspect a price. MA shows 5-, 10- and 20-bar moving averages. Vol shows trading volume when available.
+4. Open **Markets** and tap a symbol. Switch between line and candlestick charts, select a range from one day to five years, or drag to inspect a price. MA shows 5-, 10- and 20-bar moving averages. Vol shows trading volume when available.
 5. Open **Expenses** once a bank chat is linked. Payments get a category on their own. Tap any payment to change it, for every payment from that shop or only that one, or split it over several categories. Mark large one-time costs, and transfers to yourself or family, so they stay out of normal spending. After you lower a cash balance, you can split what you spent over several categories.
 6. Under **Profile**, set a passphrase and save a backup somewhere safe before changing phones or clearing app data.
+
+## Review bank alerts and repair old names
+
+Open **Activity → Fix payment details**. Choose the account and dates, then tap **Scan original messages**. The app reads linked senders on this device and looks for the original message of each saved payment. It never imports extra payments during this scan. You can also open one payment and choose **Fix payment details**.
+
+- Review the proposed shop or person and category. Preview how the changes affect spending before you apply them. Balances, original amounts and saved reports stay as they were. **Undo last repair** is available until you leave this screen or apply another repair.
+- When a bank uses an unfamiliar labeled field, select it and enable **Remember** to reuse that field for matching layouts from that sender. Forget a field at the bottom of the repair screen.
+- If a text is missing or permission is off, enter a name yourself. Unclear new messages appear separately under Activity. Verify the amount and currency before counting one.
+
+The reader recognizes common English, Arabic and Urdu patterns. Coverage varies by sender. Currency symbols and number formats can be ambiguous. Check the source message before accepting a suggestion. The ledger stores extracted information and learned field labels locally. SMS bodies are never included in the backup.
+
+Choose **Dark**, **Light** or **Follow system** under **Profile → Appearance**. The **Hide balances** switch is also in Profile.
 
 ## Transfer a portfolio
 

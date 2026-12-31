@@ -1,11 +1,11 @@
 {
   "name": "peng-ledger",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "",
   "scripts": {
     "test": "node --test",
     "build": "vite build",
-    "android": "npm run build && cap sync android && cd android && gradlew.bat assembleDebug"
+    "android": "npm run build && cap sync android && cd android && .\\gradlew.bat assembleDebug"
   },
   "keywords": [],
   "author": "",
@@ -31,5 +31,5 @@
     "prettier": "^3.10.3",
     "vite": "^8.4.6"
   },
-  "versionCode": 11
+  "versionCode": 12
 }

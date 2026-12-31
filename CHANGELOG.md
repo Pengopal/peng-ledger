@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0
+
+- Home, Markets, Expenses and Activity now have their own tabs. Home has a full-width net worth chart, larger editable favorites and a quick Add menu. Choose dark, light or system appearance in Profile.
+- Search activity across accounts, review pending bank texts, swipe for payment actions and select multiple payments for categorization.
+- Recognize more currencies, number formats, merchant labels and transfer parties in on-device bank alerts. Review unclear amounts and choose the correct currency.
+- Repair names and categories on existing payments by matching their original messages. Preview changes, undo the last repair and remember a sender's name field. Old messages are never automatically rewritten on upgrade.
+- Keep the expense chart's swipeable months. Saved reports now keep the total visible while scrolling and ask before replacing their figures.
+
 ## 1.5.0
 
 - Swipe the month chart left and right and tap any month. Tap the month's name to jump to one from a list, and swipe the year chart to change the year.

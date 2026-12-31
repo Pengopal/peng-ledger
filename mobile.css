@@ -1,0 +1,446 @@
+:root {
+  --purple: #d68cfd;
+  --muted: #b4b4be;
+  --action: #0769d6;
+  --surface: #25252a;
+  --soft: #16436d;
+  --on-soft: #b4dfff;
+  --chip: #2b2b31;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f4f7;
+  --panel: white;
+  --muted: #56565f;
+  --line: #dddde4;
+  --ink: #15151a;
+  --blue: #075fc0;
+  --accent: #0065d6;
+  --purple: #892aac;
+  --surface: #e9e9f0;
+  --soft: #dfedff;
+  --on-soft: #0855a3;
+  --chip: #e3e3eb;
+}
+html {
+  overscroll-behavior-y: contain;
+}
+body {
+  font-variant-numeric: tabular-nums;
+}
+button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+main {
+  padding: calc(12px + env(safe-area-inset-top)) 15px
+    calc(112px + env(safe-area-inset-bottom));
+}
+header {
+  gap: 7px;
+}
+header h1 {
+  font-size: clamp(23px, 6.7vw, 32px);
+}
+header button {
+  min-width: 42px;
+  min-height: 44px;
+}
+header .quick-add {
+  background: var(--action);
+  color: white !important;
+  padding-inline: 13px;
+  border-radius: 14px;
+  gap: 3px;
+  font-weight: 770;
+}
+header .quick-add svg {
+  width: 19px;
+}
+header .avatar {
+  min-width: 40px;
+}
+header button[aria-label="Refresh"] {
+  color: var(--ink);
+}
+nav {
+  border-radius: 0;
+  width: 100%;
+  max-width: 660px;
+  background: var(--panel);
+  border: 0;
+  border-top: 1px solid var(--line);
+  padding: 8px 8px calc(9px + env(safe-area-inset-bottom));
+  bottom: 0;
+  gap: 3px;
+  box-shadow: none;
+}
+nav button {
+  flex-direction: column;
+  position: relative;
+  color: var(--muted);
+  font-size: 12px;
+  gap: 4px;
+  border-radius: 16px;
+  padding: 7px 0;
+  font-weight: 710;
+}
+nav button.current {
+  background: var(--chip);
+  color: var(--ink);
+}
+.pending-dot {
+  position: absolute;
+  top: 5px;
+  left: 60%;
+  background: var(--blue);
+  border-radius: 50%;
+  height: 9px;
+  width: 9px;
+}
+.card {
+  padding: 15px 16px;
+}
+.card h2 {
+  font-size: clamp(25px, 7.4vw, 32px);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+}
+.card .row:has(h2) {
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+.card .row:has(h2) .badge {
+  margin-left: auto;
+  margin-bottom: 6px;
+}
+.category strong svg {
+  margin-right: 4px;
+  vertical-align: -3px;
+  width: 18px;
+}
+.card .strip {
+  height: 8px;
+  gap: 2px;
+}
+.card.worth {
+  background: linear-gradient(145deg, #1c1c20 30%, #2a2033);
+  padding-top: 8px;
+}
+.worth .row strong {
+  color: var(--purple);
+  filter: none;
+}
+.worth select {
+  padding: 5px 0;
+  height: 40px;
+  width: auto;
+  text-align: right;
+  background: transparent;
+  margin: 0;
+  color: var(--blue);
+  border: none;
+  font-size: 14px;
+  font-weight: 750;
+}
+.worth option {
+  background: var(--panel);
+}
+.worth-detail {
+  width: 100%;
+  min-width: 0;
+  display: block;
+  color: var(--ink);
+  text-align: left;
+  padding: 0;
+}
+.worth-detail h1 {
+  font-size: clamp(28px, 8.3vw, 38px);
+  margin: 0 0 5px;
+}
+.worth-detail .badge {
+  white-space: normal;
+}
+.worth .spark {
+  position: static;
+  width: 100%;
+  height: 78px;
+  mask-image: none;
+  opacity: 1;
+  margin: 6px 0;
+}
+.worth .spark svg {
+  width: 100%;
+  height: 100%;
+}
+.worth-detail small {
+  font-size: 11px;
+}
+fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.pair > * {
+  min-width: 0;
+}
+.repair-edit {
+  padding: 4px 0 10px;
+}
+.sheet p {
+  white-space: pre-line;
+}
+.activity-row {
+  background: var(--panel);
+  border-radius: 16px;
+  padding: 0 14px;
+  margin-bottom: 6px;
+}
+.activity-row > .entry {
+  touch-action: pan-y;
+  user-select: none;
+}
+.activity-row .answers {
+  padding: 0 0 12px;
+}
+.bulk {
+  position: sticky;
+  top: 4px;
+  z-index: 2;
+  border: 1px solid var(--line);
+}
+.quick-sheet {
+  display: flex;
+  align-items: flex-end;
+  background: #0009;
+}
+.quick-sheet article {
+  width: 100%;
+  background: var(--bg);
+  border-radius: 26px 26px 0 0;
+  margin: 0 auto;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  max-height: 92dvh;
+  overflow: auto;
+}
+.quick-sheet .top {
+  cursor: grab;
+  touch-action: none;
+}
+.quick-sheet .top:after {
+  content: "";
+  position: absolute;
+  left: 44%;
+  top: 13px;
+  border-radius: 3px;
+  background: var(--muted);
+  height: 4px;
+  width: 12%;
+}
+.pull {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--panel);
+  padding: 10px 18px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  z-index: 5;
+}
+.plot {
+  touch-action: pan-y;
+}
+.rank b {
+  font-size: 17px;
+}
+article .primary,
+article .actions {
+  bottom: calc(14px + env(safe-area-inset-bottom));
+}
+article,
+dialog {
+  padding-top: env(safe-area-inset-top);
+}
+article .top {
+  min-height: 58px;
+}
+dialog,
+.profile button {
+  color: var(--ink);
+}
+[data-theme="light"] .card strong:not(.worth strong) {
+  filter: brightness(0.69);
+}
+[data-theme="light"] .card.worth {
+  background: linear-gradient(140deg, #fff 30%, #f2e9fa);
+}
+[data-theme="light"]
+  :is(
+    .tabs,
+    .filters button,
+    .message,
+    .sheet input,
+    .sheet .answers button:not(.go, .danger),
+    .answers button:last-child,
+    .cat-icon.plus,
+    .held .entry,
+    article .primary:disabled,
+    .track,
+    .download
+  ) {
+  background: var(--chip);
+}
+[data-theme="light"]
+  :is(
+    .filters .on,
+    .tabs .on,
+    .answers button:not(:last-child),
+    .add,
+    .cat-grid [aria-pressed="true"],
+    .when-grid [aria-pressed="true"],
+    .demo
+  ) {
+  color: var(--on-soft);
+  background: var(--soft);
+}
+[data-theme="light"] .tabs .on {
+  color: var(--ink);
+  background: white;
+}
+[data-theme="light"] :is(input, select, .choice):not(.worth select) {
+  background-color: var(--surface);
+  color: var(--ink);
+}
+[data-theme="light"] .months span:not(.months .on span) {
+  background: #a5c7ea;
+}
+[data-theme="light"] :is(.sync, .sheet) {
+  background: var(--panel);
+}
+[data-theme="light"] .notice {
+  background: #ffefce;
+}
+[data-theme="light"] .notice strong {
+  color: #814b00;
+}
+[data-theme="light"] .pos {
+  color: #00673d;
+}
+[data-theme="light"] .neg {
+  color: #af1939;
+}
+[data-theme="light"] .stock-chart {
+  background: #16213a;
+  color: white;
+}
+[data-theme="light"] .stock-chart .neg {
+  color: #ff98a8;
+}
+[data-theme="light"] .stock-chart .pos {
+  color: #83dc8b;
+}
+[data-theme="light"] .stock-chart small {
+  color: #c9d4e7;
+}
+[data-theme="light"] .entry > svg:last-child {
+  color: var(--muted);
+}
+[data-theme="light"] .answers button:last-child:not(.go, .danger) {
+  color: var(--ink);
+}
+@media (max-width: 375px) {
+  main,
+  article {
+    padding-inline: 11px;
+  }
+  header {
+    gap: 3px;
+  }
+  header .quick-add {
+    padding-inline: 9px;
+  }
+  .card {
+    padding-inline: 13px;
+  }
+  .card h2 {
+    font-size: 24px;
+  }
+  nav button {
+    font-size: 11px;
+  }
+  .answers button {
+    font-size: 13px;
+  }
+  .rank b {
+    white-space: normal;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shade article,
+  .activity-row .answers {
+    animation: enter 0.18s ease-out;
+  }
+  .quick-sheet article {
+    animation: slide-up 0.22s ease-out;
+  }
+  nav button,
+  button.card {
+    transition:
+      background-color 0.18s,
+      transform 0.16s;
+  }
+  button.card:active {
+    transform: scale(0.985);
+  }
+}
+@keyframes enter {
+  from {
+    transform: translateY(6px);
+    opacity: 0.35;
+  }
+}
+@keyframes slide-up {
+  from {
+    transform: translateY(80%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+.report-total {
+  position: sticky;
+  top: 56px;
+  background: var(--bg);
+  z-index: 1;
+  padding: 4px;
+  text-align: center;
+}
+.report-total h1 {
+  margin: 0;
+  font-size: 26px;
+}
+.report-total + .center {
+  margin-top: 8px;
+}
+.center:has(+ .report-total) {
+  padding-bottom: 2px;
+}
+@media (max-width: 375px) {
+  .card h2 {
+    font-size: 26px;
+  }
+  .card.worth {
+    padding-bottom: 12px;
+  }
+  .worth .spark {
+    height: 68px;
+  }
+}
