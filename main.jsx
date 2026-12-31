@@ -1,3 +1,4 @@
+import { paymentIndex } from "./payment-flow";
 import { Activity, QuickAdd } from "./activity";
 import { Repairs } from "./repairs";
 import Market from "./market";
@@ -408,6 +409,7 @@ function Ledger({ record, save, lock, close }) {
   // Whole numbers read better in totals.
   const show = (v) => fmt(Math.abs(v) >= 100 ? Math.round(v) : v);
   const spent = useMemo(() => entries(d, rates.rates), [d, rates, today]);
+  const paymentById = useMemo(() => paymentIndex(spent), [spent]);
   const val = (x, day = today) =>
     value(x, day, demo ? {} : quotes, rates.rates, base);
   const total = (a, day = today) =>
@@ -1176,6 +1178,7 @@ function Ledger({ record, save, lock, close }) {
     money,
     show,
     spent,
+    paymentById,
     view,
     setView,
     today,

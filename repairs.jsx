@@ -1,10 +1,11 @@
+import { CategoryPicker } from "./category-picker";
 import React, { useState, useMemo } from "react";
 import { ScanText, ChevronRight, Undo2 } from "lucide-react";
 import { Sms } from "./services";
 import { targets, scanMessages, proposal, repair, addRule } from "./repair.js";
 import { learnField, validParty } from "./sms-fields.js";
 import { partyOf, shopOf, dayText } from "./spending.js";
-import { categoriesOf, categoryOf } from "./categories.js";
+import { categoryOf } from "./categories.js";
 import { dayOf } from "./bank.js";
 import { ask } from "./sheet";
 
@@ -263,35 +264,21 @@ export function Repairs({ ctx, modal }) {
               <p>Existing split kept.</p>
             ) : (
               <>
-                <label>
-                  Category
-                  <select
-                    value={category}
-                    onChange={(a) =>
-                      set({ category: a.target.value, all: false })
-                    }
-                  >
-                    <option value="">
-                      Keep current choice
-                      {chosen?.cat || cat
-                        ? " · " + categoryOf(d, chosen?.cat || cat).name
-                        : ""}
-                    </option>
-                    {t.dir < 0 &&
-                      categoriesOf(d).map((c) => (
-                        <option value={c.id} key={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    <option value="family">Family transfer</option>
-                    {t.dir < 0 && (
-                      <>
-                        <option value="own">My own account</option>
-                        <option value="skip">Not spending</option>
-                      </>
-                    )}
-                  </select>
-                </label>
+                <small>Category</small>
+                <CategoryPicker
+                  key={t.id}
+                  repair
+                  incoming={t.dir > 0}
+                  d={d}
+                  spent={spent}
+                  value={category}
+                  current={
+                    chosen?.kind && chosen.kind !== "spend"
+                      ? chosen.kind
+                      : chosen?.cat || cat
+                  }
+                  onChange={(category) => set({ category, all: false })}
+                />
                 {category && valid && shop.key && (
                   <label className="entry">
                     Use for all from {shop.name} except individual choices

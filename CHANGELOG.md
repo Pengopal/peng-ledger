@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.1
+
+- Activity, Payments and bank history use red rows for spending, green for money received, blue for own transfers and gray for excluded payments. Signed amounts and icons show direction in both themes.
+- Repair transactions and categorize multiple payments with the searchable, colored category icons from Expenses.
+- Bank texts with a shop's phone number or country are read correctly again, and bill payments show the company's name. Linked chats are read once more to pick up payments that 1.6.0 left waiting.
+- Cash withdrawals no longer appear under Fix payment details, and a payment is only marked as different when its amount, currency, direction or account really differs.
+
 ## 1.6.0
 
 - Home, Markets, Expenses and Activity now have their own tabs. Home has a full-width net worth chart, larger editable favorites and a quick Add menu. Choose dark, light or system appearance in Profile.

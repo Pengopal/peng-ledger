@@ -107,6 +107,14 @@ function decimal(raw, cur) {
     ? n
     : undefined;
 }
+// "STORE 1234 PAK" ends with a country, not a currency.
+let isoCodes;
+const isCurrency = (code) => {
+  isoCodes ??= new Set(Intl.supportedValuesOf?.("currency"));
+  return !isoCodes.size || isoCodes.has(code);
+};
+const isPhone = (digits, before) =>
+  /\+$/.test(before) || /^0\d{6,}$|^\d{10,}$/.test(digits);
 export function moneyFields(text, codes, account) {
   const found = [];
   for (const m of text.matchAll(/\d+(?:(?:[.,']+| )\d+)*/g)) {
@@ -116,12 +124,14 @@ export function moneyFields(text, codes, account) {
       right = after.match(suffix);
     const a = resolve(left?.[1], codes, account),
       b = resolve(right?.[1], codes, account);
+    if (!a && isPhone(m[0], before)) continue;
     if (!a && !b) {
       // An unsupported currency must not leave a second, known fee as the payment.
       const code = [left?.[1], right?.[1]].find(
         (w) =>
           w &&
           /^[A-Z]{3}$/.test(w) &&
+          isCurrency(w) &&
           !/^(REF|TXN|PIN|OTP|FEE|BAL|ATM|POS|AMT|FOR|WAS|UAN|TEL|AFT|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)$/.test(
             w,
           ),
@@ -171,12 +181,17 @@ export function moneyFields(text, codes, account) {
 
 const labels =
   /^(merchant description|merchant(?: name)?|store|shop|vendor|payee|beneficiary|recipient|remitter|sender|payer|from|to|at|التاجر|اسم التاجر|المستفيد|المرسل|لدى|من|إلى|دکاندار|وصول کنندہ|بھیجنے والا)(?:\s*[:=-]\s*|\s+)(.+)$/iu;
+// Banks often print the shop's phone number after its name.
+const phone = /(?<=\S)\s+\+?\d{7,}(?=\s|$)/g;
+export const withoutPhone = (s) => s.replace(phone, "");
 const clean = (s) =>
   s
+    .replace(phone, "")
+    .replace(/\s+[*xX]+\d{3,}(?=\s|$).*$/, "")
     .replace(/\s+(?:fee|fees|charges?|txn|ref)[.: ]+.*$/i, "")
     .replace(/\.\s+Txn? ID.*$/i, "")
     .split(
-      /(?:\s+(?:via|from|to (?:a\/c|account|\*)|a\/c|account|using|with card|through|on\s+\d|at\s+\d{1,2}:|ref(?:erence)?\b|tx[n ]|balance|amount|dated|card ending|helpline|available balance|رقم البطاقة|بتاريخ|في\s+\d)|[;|]|\s+[-–]\s+\d{1,4}[/.-]|\.\s+(?:we|your|if|call)\b)/i,
+      /(?:\s+(?:via|from|for payment|to (?:a\/c|account|\*)|a\/c|account|using|with card|through|on\s+\d|at\s+\d{1,2}:|ref(?:erence)?\b|tx[n ]|balance|amount|dated|card ending|helpline|available balance|رقم البطاقة|بتاريخ|في\s+\d)|[;|]|\s+[-–]\s+\d{1,4}[/.-]|\.\s+(?:we|your|if|call)\b)/i,
     )[0]
     .replace(/^[ :,-]+|[\s,;]+$/g, "")
     .trim();
@@ -185,7 +200,7 @@ export const validParty = (s) =>
   s.length <= 100 &&
   /\p{L}/u.test(s) &&
   !/^(?:\d{1,4}[/.-]\d|\d{1,2}:\d|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|your\b|(?:a\/c|card|account|iban|ref|atm|unknown shop|unknown merchant|unknown person|unknown|balance)\b|[*x\d -]{3,}\d)|https?:|www\.|\d{7}|[*x]{2,}\d|\b(?:otp|password|pin)\b/i.test(
-    s,
+    withoutPhone(s),
   );
 const fieldLines = (text) => text.split(/\n|[;|]\s*(?=[\p{L} ._-]{1,29}[:=])/u);
 const fieldLine = /^([\p{L}][\p{L} ._-]{0,28})\s*[:=]\s*(.+)$/u;
@@ -265,6 +280,17 @@ export function parties(text, dir, { from, rules = [] } = {}) {
     dir > 0
       ? /\b(?:received|credited|transfer|deposit|refund)\b.{0,65}?\bfrom\s+(.+)/i
       : /\b(?:sent|paid|transfer(?:red)?|payment|debited)\b.{0,65}?\bto\s+(.+)/i;
+  // A long shop name can continue on the next line.
+  const wrapped = text.match(
+    /\b(?:charged|spent|purchased?) at\s+([^:]{1,100}?)\s+via\b/i,
+  );
+  if (wrapped) add(wrapped[1].replace(/\s+/g, " "), "Merchant", 4);
+  const bill =
+    dir < 0 &&
+    text.match(
+      /\b(?:for (?:the )?payment of|bill payment (?:of|to|for))\s+(?!\S{0,3} ?\d)(.+)/i,
+    );
+  if (bill) add(bill[1], "Payment of", 2.5);
   for (const line of fieldLines(text)) {
     const hit = dir && line.match(phrases);
     if (hit) add(hit[1], dir > 0 ? "From" : "To", 3);
