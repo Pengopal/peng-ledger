@@ -4,7 +4,15 @@ import { parseSms } from "./sms.js";
 import { learnField } from "./sms-fields.js";
 import { repair, proposal, targets, scanMessages } from "./repair.js";
 import { entries, chooseTx, nameOf } from "./spending.js";
-import { link, ingest, removeTx, dayOf, decide } from "./bank.js";
+import {
+  link,
+  ingest,
+  removeTx,
+  dayOf,
+  decide,
+  fingerprint,
+  copyOf,
+} from "./bank.js";
 import { initial, valid } from "./ledger.js";
 const rates = {
   USD: 1,
@@ -258,4 +266,47 @@ test("a recognizable fee cannot replace a missing or unsupported principal", () 
   ]) {
     assert.equal(read(body).kind, "review", body);
   }
+});
+test("repairs skip cash withdrawals and only report amounts that really differ", () => {
+  const d = sample(),
+    [t] = d.tx,
+    named = { ...t, who: "Daraz 021000000000 PAK" };
+  assert.equal(
+    targets({ ...d, tx: [{ ...t, who: "", type: "ATM withdrawal" }] }, [])
+      .length,
+    0,
+  );
+  assert.equal(targets({ ...d, tx: [named] }, []).length, 0);
+  assert.equal(nameOf(d, named), "Daraz PAK");
+  // The reader is unsure about this wording, but the money is the same.
+  const unsure = {
+    ...m,
+    body: "Purchase USD 25\nMerchant: Carrefour\nOffer ends soon",
+  };
+  const saved = {
+    ...t,
+    who: "",
+    id: fingerprint(unsure),
+    copy: copyOf(unsure),
+  };
+  assert.equal(read(unsure.body).kind, "review");
+  assert.equal(proposal(d, saved, unsure, codes).reason, "Check this change");
+  assert.equal(
+    proposal(d, { ...saved, amount: 26 }, unsure, codes).reason,
+    "Payment details differ",
+  );
+  const bill = {
+      ...m,
+      body: "USD 25 paid from A/C *1111 for payment of City Power Company *8100",
+    },
+    paid = { ...saved, type: "Transfer out" };
+  assert.equal(
+    proposal(
+      d,
+      { ...paid, id: fingerprint(bill), copy: copyOf(bill) },
+      bill,
+      codes,
+    ).ready,
+    true,
+  );
 });

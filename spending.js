@@ -1,6 +1,7 @@
 // Works out what was spent, from saved transactions and cash balances.
 // Everything here is calculated when shown; only the owner's choices are saved.
 import { dayOf } from "./bank.js";
+import { withoutPhone } from "./sms-fields.js";
 import { isBuiltIn, isName, tidy } from "./categories.js";
 import { addMonths, subscriptions } from "./subscriptions.js";
 
@@ -36,7 +37,7 @@ export const shopOf = (d, who) => {
 export const nameOf = (d, t) =>
   money(d).tx?.[t.id]?.name ||
   money(d).shops?.[shopOf(d, partyOf(t)).key]?.name ||
-  partyOf(t);
+  withoutPhone(partyOf(t) || "");
 const isMe = (d, shop) =>
   !!shop.person && (money(d).names || []).some((n) => isName(shop.person, n));
 
@@ -225,6 +226,7 @@ export function entries(d, rates) {
         cur: t.cur,
         usd,
         t,
+        ...(pairs.has(t.id) && { into: pairs.get(t.id) }),
       };
     if (isRefund(t)) {
       const paid = back.get(t.id),

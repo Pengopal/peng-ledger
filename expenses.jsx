@@ -1,3 +1,6 @@
+import { PaymentIcon } from "./payment-icon";
+import { paymentFlow } from "./payment-flow";
+import { CategoryGrid, outside } from "./category-picker";
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
@@ -45,11 +48,6 @@ import { removePlan, setPlan, splitPlan, subscriptions } from "./subscriptions";
 import { ask } from "./sheet";
 
 const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
-const outside = [
-  { id: "own", name: "My own account", color: "#7fb4ff", icon: "own" },
-  { id: "family", name: "Family", color: "#f0a7d6", icon: "family" },
-  { id: "skip", name: "Not spending", color: "#a5a5af", icon: "skip" },
-];
 const kindText = {
   own: "Between your own accounts",
   family: "Family transfer",
@@ -249,15 +247,16 @@ function Rank({
   );
 }
 function PaymentRow({ e, d, show, open, note }) {
+  const tone = paymentFlow(e.t, e);
   const cat =
     outside.find((o) => o.id === e.kind) ||
     (e.kind === "cash" ? categoryOf(d, "cash") : categoryOf(d, e.cat));
   return (
     <button
-      className={"entry" + (e.left ? " off" : "")}
+      className={"entry payment " + tone}
       onClick={() => open({ kind: "x-pay", eid: e.id })}
     >
-      <CategoryIcon cat={cat} />
+      <PaymentIcon flow={tone} e={e} d={d} />
       <div className="grow">
         {e.name || "No name"}
         <small>
@@ -268,7 +267,10 @@ function PaymentRow({ e, d, show, open, note }) {
           {e.left ? " · Left out" : ""}
         </small>
       </div>
-      <div className={"right" + (e.usd < 0 ? " pos" : "")}>{show(e.usd)}</div>
+      <b className="right amount">
+        {e.refund || e.amount < 0 ? "+" : "−"}
+        {show(Math.abs(e.usd))}
+      </b>
     </button>
   );
 }
@@ -766,67 +768,6 @@ export function Expenses({ ctx }) {
   );
 }
 
-function CategoryGrid({ d, spent = [], active, pick, more = [], create }) {
-  const [find, setFind] = useState(""),
-    every = [...categoriesOf(d), ...more],
-    usual = useMemo(() => {
-      const n = new Map();
-      for (const e of spent)
-        if (e.kind === "spend" && e.cat && e.cat !== "cash")
-          n.set(e.cat, (n.get(e.cat) || 0) + 1);
-      return [...n]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 8)
-        .map(([id]) => id);
-    }, []),
-    word = find.trim().toLowerCase(),
-    tile = (c) => (
-      <button
-        key={c.id}
-        type="button"
-        aria-pressed={active === c.id}
-        onClick={() => pick(c.id)}
-      >
-        <CategoryIcon cat={c} size={44} />
-        {c.name}
-      </button>
-    ),
-    found = every.filter((c) => c.name.toLowerCase().includes(word)),
-    top = usual.map((id) => every.find((c) => c.id === id)).filter(Boolean);
-  return (
-    <>
-      <input
-        type="search"
-        className="find"
-        aria-label="Find a category"
-        placeholder="Find a category"
-        value={find}
-        onChange={(e) => setFind(e.target.value)}
-        // Inside a form, Enter must not save it.
-        onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
-      />
-      {!word && top.length > 3 && (
-        <>
-          <small>Used most</small>
-          <div className="cat-grid">{top.map(tile)}</div>
-          <small>All</small>
-        </>
-      )}
-      {!found.length && <p>No category with this name.</p>}
-      <div className="cat-grid">
-        {found.map(tile)}
-        {create && (
-          <button type="button" onClick={create}>
-            <span className="cat-icon plus">
-              <Plus />
-            </span>
-            New category
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
 /**
  * Picks a category for one payment, or for every payment from its shop.
  * With `whole`, always for the shop.

@@ -1,3 +1,5 @@
+import { PaymentIcon } from "./payment-icon";
+import { paymentFlow } from "./payment-flow";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
@@ -179,7 +181,7 @@ function Payment({ t, fmt }) {
           {t.type} · {when(t.at)}
         </small>
       </div>
-      <div className={"right " + (t.dir > 0 ? "pos" : "neg")}>
+      <div className="right amount">
         {t.dir > 0 ? "+" : "−"}
         {fmt(t.amount, t.cur)}
       </div>
@@ -926,6 +928,8 @@ export function Transactions({ x, ctx }) {
         <p>No transactions yet. Add one, or link your bank's text alerts.</p>
       )}
       {list.slice(0, shown).map((t) => {
+        const e = ctx.paymentById.get(t.id),
+          tone = paymentFlow(t, e);
         const heading = dayOf(t.at) !== day && (day = dayOf(t.at));
         return (
           <React.Fragment key={t.id}>
@@ -939,20 +943,25 @@ export function Transactions({ x, ctx }) {
                 })}
               </h4>
             )}
-            <section className={"tx flow" + (t.off ? "" : flow(t.dir))}>
+            <section className={"tx payment " + tone}>
               <button
                 className="entry"
                 aria-expanded={picked === t.id}
                 onClick={() => setPicked(picked === t.id ? null : t.id)}
               >
+                <PaymentIcon
+                  flow={tone}
+                  e={e?.part ? { part: true } : e}
+                  d={d}
+                />
                 <div className="grow">
                   {nameOf(d, t) || t.type}
                   <small>
                     {nameOf(d, t) ? t.type + " · " : ""}
                     {when(t.at).slice(-5)}
                     {t.man ? " · Added by you" : ""}
-                    {t.own ? " · Own transfer" : ""}
-                    {t.off ? " · Left out" : ""}
+                    {tone === "own" ? " · Own transfer" : ""}
+                    {tone === "excluded" ? " · Left out" : ""}
                     {t.est ? " · Estimated " + fmt(t.value, x.cur) : ""}
                   </small>
                 </div>

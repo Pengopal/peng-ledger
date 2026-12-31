@@ -443,24 +443,32 @@ const older = { baby: "kids", pet: "pets", work: "office" };
 export const ICONS = Object.keys(icons).filter(
   (k) => !["unsorted", "own", "family", "skip"].includes(k),
 );
-export default function CategoryIcon({ cat, size = 38 }) {
+export default function CategoryIcon({ tint, cat, size = 38 }) {
   const [soft, lines] = icons[older[cat.icon] || cat.icon] || icons.other;
   return (
     <span
-      className="cat-icon"
+      className={tint ? "cat-icon direction" : "cat-icon"}
       aria-hidden="true"
-      style={{ width: size, height: size, background: cat.color + "1f" }}
+      style={{
+        width: size,
+        height: size,
+        background: tint ? undefined : cat.color + "1f",
+      }}
     >
       <svg
         viewBox="0 0 24 24"
         fill="none"
-        stroke={cat.color}
+        stroke={tint ? "currentColor" : cat.color}
         strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"
         style={{ width: "62%", height: "62%" }}
       >
-        <g fill={cat.color} fillOpacity=".28" stroke="none">
+        <g
+          fill={tint ? "currentColor" : cat.color}
+          fillOpacity=".28"
+          stroke="none"
+        >
           {soft}
         </g>
         {lines}

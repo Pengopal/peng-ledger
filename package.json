@@ -1,6 +1,6 @@
 {
   "name": "peng-ledger",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "",
   "scripts": {
     "test": "node --test",
@@ -31,5 +31,5 @@
     "prettier": "^3.10.3",
     "vite": "^8.4.6"
   },
-  "versionCode": 12
+  "versionCode": 13
 }

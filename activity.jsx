@@ -1,3 +1,6 @@
+import { PaymentIcon } from "./payment-icon";
+import { paymentFlow } from "./payment-flow";
+import { CategoryPicker } from "./category-picker";
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import {
   ArrowLeftRight,
@@ -8,7 +11,6 @@ import {
   Landmark,
   Inbox,
   Tag,
-  Check,
 } from "lucide-react";
 import { nameOf, partyOf, dayText, chooseTx } from "./spending";
 import { categoriesOf, categoryOf } from "./categories";
@@ -203,6 +205,7 @@ export function QuickAdd({ modal, ctx }) {
 function ActivityRow({ row, ctx, selection, toggle }) {
   const { open, fmt } = ctx,
     { t, e, title, item, at, id } = row;
+  const tone = paymentFlow(t, ctx.paymentById.get(id) || e);
   const [actions, S] = useState(false),
     start = useRef(),
     held = useRef(false),
@@ -217,7 +220,7 @@ function ActivityRow({ row, ctx, selection, toggle }) {
   const cancel = () => clearTimeout(timer.current);
   useEffect(() => cancel, []);
   return (
-    <div className="activity-row">
+    <div className={"activity-row payment " + tone}>
       <button
         className="entry"
         aria-expanded={actions}
@@ -261,22 +264,29 @@ function ActivityRow({ row, ctx, selection, toggle }) {
           else S(!actions);
         }}
       >
-        {selection.includes(id) && <Check />}
+        <PaymentIcon
+          flow={tone}
+          e={e?.part ? { part: true } : e}
+          d={ctx.d}
+          selected={selection.includes(id)}
+        />
         <div className="grow">
           {title}
           <small>
             {item.name} ·{" "}
-            {t?.off
-              ? "Left out"
-              : e?.part
-                ? "Split"
-                : e?.cat
-                  ? categoryOf(ctx.d, e.cat).name
-                  : t?.type || "Cash"}
+            {tone === "own"
+              ? "Own transfer"
+              : tone === "excluded"
+                ? "Left out"
+                : e?.part
+                  ? "Split"
+                  : e?.cat
+                    ? categoryOf(ctx.d, e.cat).name
+                    : t?.type || "Cash"}
           </small>
         </div>
-        <b className={t?.dir === 1 ? "pos right" : "right"}>
-          {t?.dir === 1 ? "+" : "−"}
+        <b className="right amount">
+          {(t ? t.dir > 0 : e.amount < 0) ? "+" : "−"}
           {fmt(t?.amount ?? Math.abs(e.amount), t?.cur || e.cur)}
         </b>
       </button>
@@ -441,14 +451,7 @@ export function Activity({ ctx, filters, setFilters }) {
             <b>{selection.length} selected</b>
             <button onClick={() => S([])}>Cancel</button>
           </div>
-          <select
-            aria-label="New category"
-            value={category}
-            onChange={(e) => C(e.target.value)}
-          >
-            <option value="">Choose category</option>
-            {options}
-          </select>
+          <CategoryPicker d={d} spent={spent} value={category} onChange={C} />
           <button
             disabled={!category}
             onClick={async () => {

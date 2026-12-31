@@ -23,6 +23,8 @@ export function targets(d, spent, { eid, item, from, to } = {}) {
         !t.man &&
         !t.off &&
         !t.id.startsWith("gap-") &&
+        // A cash withdrawal has no shop to find.
+        (eid || t.type !== "ATM withdrawal") &&
         (!item || t.item === item) &&
         (!from || dayOf(t.at) >= from) &&
         (!to || dayOf(t.at) <= to) &&
@@ -79,13 +81,15 @@ export function proposal(d, t, m, codes) {
     return { reason: m === null ? "Duplicate message" : "Message unavailable" };
   const r = readAlert(d, x, m, codes);
   if (r.kind === "ignore") return { reason: "Cannot verify payment" };
+  // An unsure reading is no conflict while the saved money still matches it.
+  const unsure = r.kind !== "payment",
+    dir = unsure ? r.likely : r.dir;
   const conflict =
-    r.kind !== "payment" ||
     r.amount !== t.amount ||
-    r.cur !== t.cur ||
-    r.dir !== t.dir ||
-    r.type !== t.type ||
-    (t.ref && r.ref !== t.ref) ||
+    (r.cur ? r.cur !== t.cur : !unsure) ||
+    (dir ? dir !== t.dir : !unsure) ||
+    (!unsure && r.type !== t.type) ||
+    (t.ref && !unsure && r.ref !== t.ref) ||
     (t.end && r.own && t.end !== r.own);
   const name = r.who,
     shop = shopOf(d, name);
@@ -95,13 +99,16 @@ export function proposal(d, t, m, codes) {
       ? "Choose a name"
       : name === partyOf(t)
         ? "Check the category"
-        : validParty(partyOf(t)) ||
+        : unsure ||
+            validParty(partyOf(t)) ||
             t.identity ||
             t.own ||
             d.money?.shops?.[shop.key]?.kind ||
             d.money?.tx?.[t.id] ||
             d.money?.splits?.[t.id] ||
-            !/^(Card purchase|Online purchase)$/.test(t.type)
+            // A bill text names its company as clearly as a card text.
+            (!/^(Card purchase|Online purchase)$/.test(t.type) &&
+              r.choices[0]?.label !== "Payment of")
           ? "Check this change"
           : "";
   return { name, reason, choices: r.choices, m, ready: !reason };

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseSms } from "./sms.js";
+import { tidy } from "./categories.js";
 const codes = new Set(["PKR", "SAR", "USD"]);
 const read = (s) => parseSms(s, codes);
 const has = (s, want) => {
@@ -188,4 +189,63 @@ test("OTPs and other non-payments never count; unclear ones wait", () => {
     kind: "payment",
     amount: 500,
   });
+});
+test("phone numbers and country codes beside a shop are not amounts", () => {
+  for (const [text, amount, who] of [
+    [
+      "PKR 3,070.00 charged at Daraz 021000000000 PAK via MCB Debit Card *400000******1111 on 16-10-2026 00:53. UAN 111000000",
+      3070,
+      "Daraz PAK",
+    ],
+    [
+      "PKR 3,070.00 charged at Daraz\n021000000000 PAK via MCB Debit Card\n*400000******1111 on 16-10-2026 00:53.\nUAN 111000000",
+      3070,
+      "Daraz PAK",
+    ],
+    [
+      "PKR 553.27 charged at ANTHROPIC* CLAUDE SUB +10000000000 USA via MCB Debit Card *400000******1111 on 29-10- 2026 11:37. Bank and Govt. charges apply. UAN 111000000",
+      553.27,
+      "ANTHROPIC* CLAUDE SUB USA",
+    ],
+    [
+      "PKR 900.00 charged at STATION 1234 SAU via MCB Debit Card *400000******1111 on 29-10-2026 11:37. Please call 111000000 if not done by you.",
+      900,
+      "STATION 1234 SAU",
+    ],
+  ])
+    has(text, {
+      kind: "payment",
+      dir: -1,
+      amount,
+      cur: "PKR",
+      type: "Card purchase",
+      who,
+      own: "1111",
+    });
+});
+test("bill payments name the company", () => {
+  for (const who of [
+    "MEPCO-Multan Electric Power Company",
+    "SNGPL-Sui Northern Gas Pipelines Limited",
+  ]) {
+    has(
+      "PKR1,930.00 paid from A/C *1111 for payment of " +
+        who +
+        " *8100 on 25-10-2026 13:21 Tx ID 880000000000",
+      {
+        kind: "payment",
+        dir: -1,
+        amount: 1930,
+        type: "Transfer out",
+        who,
+        own: "1111",
+        ref: "880000000000",
+      },
+    );
+    assert.equal(tidy(who).cat, "utilities");
+  }
+  has("PKR 500 sent to JANE DOE for payment of rent on 03-11-2026", {
+    who: "JANE DOE",
+  });
+  has("PKR 500 paid from A/C *1111 for payment of PKR 500", { who: "" });
 });

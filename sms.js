@@ -14,6 +14,21 @@ const beneficiary =
 const uncertain =
   /\b(will be|is due|due date|request(?:ed)?|offer|discount|cashback|win|limit)\b/i;
 
+// Closing advice such as "Please call us if this was not you" says nothing
+// about whether the payment happened.
+const advice =
+  /^(?:please (?:call|contact|dial|visit|do not|don't|never)|if (?:not|you did|you have|this (?:was|is) not|unauthori[sz]ed)|for (?:help|any|more|details|queries|complaints?|assistance|information)|to (?:report|block|dispute)|never|do not|don't|call)\b/i;
+const withoutAdvice = (text) =>
+  text
+    .split(/(?<=[.!?])\s+|\n/)
+    .filter(
+      (s, i) =>
+        !i ||
+        !advice.test(s) ||
+        /approv|confirm|complet|authori[sz]e\b|pending/i.test(s),
+    )
+    .join("\n");
+
 // Dates, times, percentages, masked accounts, references and phone numbers.
 const notMoney =
   /\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}[ -]?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[ ,-]*(?:\d{2,4}\b)?|\d{1,2}:\d{2}(?::\d{2})?|\d[\d.,]*\s*%|[\dx]*[*x]+\d+|\b(?:ref|id|no|number|card|a\/c|account|ending|code|call|helpline|dial)\b\.?[\s:#]*(?:\w+[\s:#]+)?\d[\d-]*(?![\d,]*\.\d)|\b(?:balance|bal)\b[^\d\n]{0,20}[\d.,]+/gi;
@@ -127,14 +142,15 @@ export function parseSms(body, codes, context = {}) {
     /\b(?:payment|transfer|purchase|paid|sent|received)\b/i.test(text)
   )
     return review("Check fee and payment");
+  const core = withoutAdvice(text);
   if (found.some((f) => f.unclear)) return review("Check amount and currency");
   if (
     /\b(?:pending|scheduled|will|attempted|upcoming|reminder|unsuccessful|not yet|verify|pre-authorization|please|due|promo|reward|would|may be|could be|to be|up to|save|request)\b|سيتم|قيد الانتظار|درخواست/i.test(
-      text,
+      core,
     )
   )
     return review("May not be a payment");
-  if (uncertain.test(text)) return review("May not be a payment");
+  if (uncertain.test(core)) return review("May not be a payment");
   if (!add && !cut) return review("Unknown type");
   if (add && cut) return review("Money in or out?");
   if (found.length > 1) return review("More than one amount");
