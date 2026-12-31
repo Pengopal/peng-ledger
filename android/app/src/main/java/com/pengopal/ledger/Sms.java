@@ -56,9 +56,11 @@ public class Sms extends Plugin {
         long since=call.getData().optLong("since",0);
         new Thread(()->{
             JSArray list=new JSArray();
+            long until=call.getData().optLong("until",Long.MAX_VALUE);
             List<String> args=new ArrayList<>(from);
             args.add(String.valueOf(since));
-            String where="address IN ("+String.join(",",Collections.nCopies(from.size(),"?"))+") AND date>=?";
+            args.add(String.valueOf(until));
+            String where="address IN ("+String.join(",",Collections.nCopies(from.size(),"?"))+") AND date>=? AND date<=?";
             try (Cursor c=getContext().getContentResolver().query(INBOX,new String[]{"_id","address","date","body"},where,args.toArray(new String[0]),"date DESC")) {
                 while (c!=null && c.moveToNext()) {
                     JSObject o=new JSObject();

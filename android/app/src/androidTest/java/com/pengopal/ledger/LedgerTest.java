@@ -29,7 +29,9 @@ public class LedgerTest {
     @Test public void navigatePortfolioAndSettings() throws Exception {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             expectText(scenario, "Net worth");
-            evaluate(scenario, "document.querySelector('nav .plus').click()");
+            evaluate(scenario, "document.querySelector('header .quick-add').click()");
+            expectText(scenario, "Account or asset");
+            evaluate(scenario, "document.querySelector('article .add-account').click()");
             expectText(scenario, "Checking account");
             evaluate(scenario, "document.querySelector('article section button').click()");
             expectText(scenario, "Valid from");
@@ -37,6 +39,8 @@ public class LedgerTest {
             expectText(scenario, "Pakistani Rupee");
             evaluate(scenario, "document.querySelector('dialog').close(); document.querySelector('.top button:last-child').click()");
             evaluate(scenario, "document.querySelector('nav button:last-child').click()");
+            expectText(scenario, "Fix payment details");
+            evaluate(scenario, "document.querySelectorAll('nav button')[2].click()");
             expectText(scenario, "See where your money goes");
             evaluate(scenario, "document.querySelector('header .avatar').click()");
             expectText(scenario, "Import from Sumio");

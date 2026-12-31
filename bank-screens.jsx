@@ -17,7 +17,7 @@ import {
   Tag,
 } from "lucide-react";
 import { Sms } from "./services";
-import { parseSms } from "./sms.js";
+import { readAlert } from "./bank.js";
 import { position } from "./ledger.js";
 import { chooseTx, nameOf } from "./spending.js";
 import { ask } from "./sheet";
@@ -233,7 +233,7 @@ export function LinkSms({ x, modal, ctx }) {
       const codes = new Set(Object.keys(rates));
       return found
         .filter((m) => m.at >= since)
-        .map((m) => ({ ...m, r: parseSms(m.body, codes) }));
+        .map((m) => ({ ...m, r: readAlert(d, x, m, codes) }));
     }, [found, since, rates]);
   async function older(e) {
     e.preventDefault();
@@ -348,12 +348,17 @@ export function LinkSms({ x, modal, ctx }) {
           <>
             <input
               type="search"
-              placeholder="Find a chat"
+              placeholder="Find a chat or enter a bank number"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
             <section>
-              {chats
+              {[
+                ...chats,
+                ...from
+                  .filter((f) => !chats.some((c) => c.from === f))
+                  .map((from) => ({ from, count: 0 })),
+              ]
                 .filter((c) =>
                   c.from.toLowerCase().includes(search.toLowerCase()),
                 )
@@ -379,6 +384,18 @@ export function LinkSms({ x, modal, ctx }) {
                   </label>
                 ))}
               {!chats.length && <p>No bank chats found on this phone.</p>}
+              {/^\+?\d{7,18}$/.test(search.trim()) &&
+                !from.includes(search.trim()) && (
+                  <button
+                    className="entry"
+                    onClick={() => {
+                      setFrom([...from, search.trim()]);
+                      setSearch("");
+                    }}
+                  >
+                    Link exact number {search.trim()}
+                  </button>
+                )}
             </section>
             <button
               className="primary"
@@ -559,7 +576,11 @@ export function Review({ x, ctx }) {
     const m = bodies.get(w.id),
       amount = +form.amount.value;
     if (choice !== "ignore" && !(amount > 0)) return toast("Enter the amount");
-    const remember = !!form.remember?.checked,
+    const detected = readAlert(d, x, m, new Set(Object.keys(rates)));
+    const remember =
+        !!form.remember?.checked &&
+        form.cur.value === (detected.cur || x.cur) &&
+        amount === detected.amount,
       settle = (d) => {
         const next = decide(
           d,
@@ -615,7 +636,7 @@ export function Review({ x, ctx }) {
                   </button>
                 </section>
               );
-            const r = parseSms(m.body, new Set(Object.keys(rates)));
+            const r = readAlert(d, x, m, new Set(Object.keys(rates)));
             return (
               <section key={w.id} className={"flow" + flow(r.dir || r.likely)}>
                 <form onSubmit={(e) => e.preventDefault()}>
@@ -631,10 +652,30 @@ export function Review({ x, ctx }) {
                   <small>
                     {w.from} · {when(w.at)}
                   </small>
-                  <p className="message">{m.body}</p>
-                  <input type="hidden" name="cur" value={r.cur || x.cur} />
+                  <details>
+                    <summary>Show original message</summary>
+                    <p className="message">{m.body}</p>
+                  </details>
+                  {r.who && <small>Detected name · {r.who}</small>}{" "}
+                  {r.fields?.length > 1 &&
+                    r.fields.map((field, i) => (
+                      <small key={i}>
+                        {field.role} · {field.amount ?? "Check value"}{" "}
+                        {field.cur}
+                      </small>
+                    ))}
                   <label>
-                    Amount · {r.cur || x.cur}
+                    Currency
+                    <select name="cur" defaultValue={r.cur || x.cur}>
+                      {Object.keys(rates)
+                        .sort()
+                        .map((c) => (
+                          <option key={c}>{c}</option>
+                        ))}
+                    </select>
+                  </label>
+                  <label>
+                    Amount
                     <input
                       type="number"
                       name="amount"
@@ -644,12 +685,14 @@ export function Review({ x, ctx }) {
                       defaultValue={r.amount}
                     />
                   </label>
-                  {!single(w.why) && (
-                    <label className="entry">
-                      Do the same for similar messages
-                      <input type="checkbox" name="remember" />
-                    </label>
-                  )}
+                  {!single(w.why) &&
+                    r.single &&
+                    ["Unknown type", "Check the amount"].includes(r.reason) && (
+                      <label className="entry">
+                        Do the same for similar messages
+                        <input type="checkbox" name="remember" />
+                      </label>
+                    )}
                   <div className="answers">
                     {[
                       ["in", "Money in", "pos"],
@@ -721,7 +764,7 @@ export function AddTransaction({ x, ctx }) {
         text:
           "You already have " +
           fmt(same.amount, same.cur) +
-          (same.who ? " · " + same.who : "") +
+          (nameOf(d, same) ? " · " + nameOf(d, same) : "") +
           " on " +
           when(same.at) +
           ".",
@@ -806,9 +849,13 @@ export function AddTransaction({ x, ctx }) {
 export function Transactions({ x, ctx }) {
   const { d, change, fmt, open, toast, spent } = ctx,
     [shown, setShown] = useState(60),
-    [picked, setPicked] = useState(null);
-  const list = txOf(d, x.id).sort((a, b) => b.at - a.at),
-    suggested = pairs(d).filter((p) => p.some((t) => t.item === x.id)),
+    [picked, setPicked] = useState(ctx.selectedTx || null);
+  const list = txOf(d, x.id)
+      .filter((t) => !ctx.selectedTx || t.id === ctx.selectedTx)
+      .sort((a, b) => b.at - a.at),
+    suggested = ctx.selectedTx
+      ? []
+      : pairs(d).filter((p) => p.some((t) => t.item === x.id)),
     name = (t) => d.items.find((i) => i.id === t.item)?.name;
   const remove = async (t) => {
     if (
@@ -817,7 +864,7 @@ export function Transactions({ x, ctx }) {
         text:
           (t.dir > 0 ? "+" : "−") +
           fmt(t.amount, t.cur) +
-          (t.who ? " · " + t.who : "") +
+          (nameOf(d, t) ? " · " + nameOf(d, t) : "") +
           ". " +
           effect(
             tally(d, x.id),
@@ -924,6 +971,14 @@ export function Transactions({ x, ctx }) {
                       ? " · Bank text: " + t.who
                       : ""}
                   </p>
+                  {t.copy && (
+                    <button
+                      className="entry"
+                      onClick={() => open({ kind: "repairs", eid: t.id })}
+                    >
+                      <MessageSquareText /> Fix payment details
+                    </button>
+                  )}
                   <button className="entry" onClick={() => edit(t)}>
                     <PenLine />
                     <span className="grow">Rename</span>
@@ -1108,7 +1163,7 @@ export function Reconcile({ x, modal, ctx }) {
             className={"entry flow" + (left.has(t.id) ? "" : flow(t.dir))}
           >
             <div className="grow">
-              {t.who || t.type}
+              {nameOf(d, t) || t.type}
               <small>
                 <span className={t.dir > 0 ? "pos" : "neg"}>
                   {t.dir > 0 ? "+" : "−"}

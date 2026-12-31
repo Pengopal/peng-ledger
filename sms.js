@@ -1,10 +1,4 @@
-// Reads one bank alert. Anything not clearly a completed payment is ignored or sent to review.
-const alias = { RS: "PKR", SR: "SAR" };
-const money =
-  /\b(?!(?:of|for|by|is|was)\b)([A-Z]{2,3})(?![A-Z])\.?(?:-|(?:[^\S\n]|[:=])*)(\d[\d,]*(?:\.\d+)?)|(?<![\d.,*])(\d[\d,]*(?:\.\d+)?)[^\S\n]*([A-Z]{2,3})\b/gi;
-// Used when another short word sits before the number, as in "Fee 5 SAR".
-const amountFirst =
-  /(?<![\d.,*])()()(\d[\d,]*(?:\.\d+)?)[^\S\n]*([A-Z]{2,3})\b/gi;
+import { normalized, moneyFields, parties } from "./sms-fields.js";
 const incoming =
   /\b(received|incoming|credited|refund(?:ed)?|revers(?:ed|al)|deposited|(?:cash|atm|payroll|salary) deposit|deposit atm)\b/i;
 const outgoing =
@@ -20,23 +14,6 @@ const beneficiary =
 const uncertain =
   /\b(will be|is due|due date|request(?:ed)?|offer|discount|cashback|win|limit)\b/i;
 
-function amounts(text, codes, rule = money) {
-  const found = [];
-  for (const m of text.matchAll(rule)) {
-    const raw = (m[1] || m[4]).toUpperCase(),
-      cur = alias[raw] || raw,
-      amount = Number((m[2] || m[3]).replaceAll(",", ""));
-    if (!codes.has(cur) || !(amount > 0)) continue;
-    // A stated balance is not a payment.
-    if (/\b(balance|bal)\b[^\d\n]{0,20}$/i.test(text.slice(0, m.index)))
-      continue;
-    if (!found.some((x) => x.cur === cur && x.amount === amount))
-      found.push({ cur, amount });
-  }
-  return found.length || rule === amountFirst
-    ? found
-    : amounts(text, codes, amountFirst);
-}
 // Dates, times, percentages, masked accounts, references and phone numbers.
 const notMoney =
   /\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}[ -]?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[ ,-]*(?:\d{2,4}\b)?|\d{1,2}:\d{2}(?::\d{2})?|\d[\d.,]*\s*%|[\dx]*[*x]+\d+|\b(?:ref|id|no|number|card|a\/c|account|ending|code|call|helpline|dial)\b\.?[\s:#]*(?:\w+[\s:#]+)?\d[\d-]*(?![\d,]*\.\d)|\b(?:balance|bal)\b[^\d\n]{0,20}[\d.,]+/gi;
@@ -62,13 +39,23 @@ const pick = (text, ...rules) => {
   return "";
 };
 
-export function parseSms(body, codes) {
-  const text = body.replace(/\r/g, "").trim(),
-    found = amounts(text, codes),
+export function parseSms(body, codes, context = {}) {
+  const text = normalized(body),
+    found = moneyFields(text, codes, context.account),
     // "PKR 50 charged at SHOP reversed" gives the money back.
     back = /\b(reversed|refunded)\b/i.test(text),
-    add = back || incoming.test(text),
-    cut = !back && outgoing.test(text);
+    add =
+      back ||
+      incoming.test(text) ||
+      /(?:تم إيداع|حوالة واردة|إيداع نقدي|تم استلام|موصول ہوئے|جمع ہوئے|وصول ہوئے)/.test(
+        text,
+      ),
+    cut =
+      !back &&
+      (outgoing.test(text) ||
+        /\b(?:spent|transferred)\b|شراء|تم خصم|حوالة صادرة|سحب نقدي|ادا کیے|ادا کئے|کٹوتی|خریداری/i.test(
+          text,
+        ));
   const own = pick(
       text,
       /\bcard\s+(?:no\.?\s*)?[\d*xX]*?(\d{4})(?![\d*xX])/i,
@@ -79,7 +66,8 @@ export function parseSms(body, codes) {
         ? /\b(?:to|in|into)\s*:?\s*(?:your\s+)?(?:(?:a\/c|account)\s*)?\d*[*x]+(\d{3,4})\b/i
         : /\bfrom\s*:?\s*(?:your\s+)?(?:(?:a\/c|account)\s*)?\d*[*x]+(\d{3,4})\b/i,
     ),
-    single = found.length === 1;
+    single = found.length === 1 && !found[0].unclear,
+    identity = parties(text, add === cut ? 0 : add ? 1 : -1, context);
   const review = (reason) => ({
     kind: "review",
     reason,
@@ -88,12 +76,30 @@ export function parseSms(body, codes) {
     // A hint for display only.
     likely: add === cut ? 0 : add ? 1 : -1,
     ...found[0],
+    ...identity,
+    fields: found,
   });
+  if (
+    /رمز التحقق|رمز سري|كلمة المرور|تصدیقی کوڈ|پاس ورڈ|verification password|security code|authorization code/i.test(
+      text,
+    )
+  )
+    return { kind: "ignore", reason: "OTP" };
+  if (
+    /\b(?:passcode|password|pin|login code|security token)\b/i.test(text) &&
+    otpCode.test(text)
+  )
+    return { kind: "ignore", reason: "OTP" };
   if (otpWord.test(text))
     return otpCode.test(text) || !found.length || add === cut
       ? { kind: "ignore", reason: "OTP" }
       : review("Mentions OTP");
-  if (notPayment.test(text))
+  if (
+    notPayment.test(text) ||
+    /مرفوض|فشل|لم يتم|ناکام|مسترد|cancelled|canceled|denied|(?:not|never) (?:been )?(?:charged|debited|paid|completed|approved|processed|successful|sent|received)|unsent|was rejected|has failed|could not/i.test(
+      text,
+    )
+  )
     return { kind: "ignore", reason: "Not a completed payment" };
   if (beneficiary.test(text))
     return found.length && add !== cut
@@ -103,35 +109,49 @@ export function parseSms(body, codes) {
     // Never drop a possible payment silently: the owner checks it.
     const amount = possible(text, add || cut);
     return amount > 0
-      ? { ...review("Check the amount"), amount, single: true }
+      ? {
+          ...review("Check the amount"),
+          amount,
+          single:
+            !/\p{Sc}|\b[A-Z]{3}\s*\d|\d\s*[A-Z]{3}\b/u.test(text) &&
+            !uncertain.test(text) &&
+            !/pending|scheduled|attempted|please|\bwill\b|[0-9],[0-9]{1,2}\b/i.test(
+              text,
+            ),
+        }
       : { kind: "ignore", reason: "No amount" };
   }
+  if (
+    found.length === 1 &&
+    found[0].role === "fee" &&
+    /\b(?:payment|transfer|purchase|paid|sent|received)\b/i.test(text)
+  )
+    return review("Check fee and payment");
+  if (found.some((f) => f.unclear)) return review("Check amount and currency");
+  if (
+    /\b(?:pending|scheduled|will|attempted|upcoming|reminder|unsuccessful|not yet|verify|pre-authorization|please|due|promo|reward|would|may be|could be|to be|up to|save|request)\b|سيتم|قيد الانتظار|درخواست/i.test(
+      text,
+    )
+  )
+    return review("May not be a payment");
+  if (uncertain.test(text)) return review("May not be a payment");
   if (!add && !cut) return review("Unknown type");
   if (add && cut) return review("Money in or out?");
   if (found.length > 1) return review("More than one amount");
-  if (uncertain.test(text)) return review("May not be a payment");
-  const who = pick(
-    text,
-    /\bcharged at\s+([\s\S]+?)\s+via\b/i,
-    /^at\s*:?\s*(.+)$/im,
-    /\breceived from\s+([\s\S]+?)(?:\s+a\/c|\s+via|\s+on\s+\d|$)/i,
-    /^(?:remitter|beneficiary)\s*:?\s*(.+)$/im,
-    /\b(?:sent|paid) to\s+([\s\S]+?)(?:\s+from|\s+a\/c|\s+via|\s+on\s+\d|$)/i,
-    /^to\s*:?\s*([^*\s].*)$/im,
-  ).replace(/\s+/g, " ");
+  const { who } = identity;
   const type = /refund|revers/i.test(text)
     ? "Refund"
     : add && /\bdeposit/i.test(text)
       ? "Deposit"
-      : /withdraw/i.test(text)
+      : /withdraw|سحب نقدي/i.test(text)
         ? "ATM withdrawal"
         : /(online|internet|e-?commerce) purchase/i.test(text)
           ? "Online purchase"
-          : /purchase|charged at/i.test(text)
+          : /purchase|charged at|spent|شراء|خریداری/i.test(text)
             ? "Card purchase"
             : /\b(fee|charges)\b/i.test(text) &&
                 // A transfer can mention its own fee.
-                !(who && /\btransfer\b/i.test(text))
+                !/\b(?:transfer|sent|received|paid)\b/i.test(text)
               ? "Fee"
               : add
                 ? "Transfer in"
@@ -140,6 +160,8 @@ export function parseSms(body, codes) {
     kind: "payment",
     dir: add ? 1 : -1,
     ...found[0],
+    ...identity,
+    fields: found,
     type,
     who,
     own,

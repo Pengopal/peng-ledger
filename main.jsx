@@ -1,3 +1,5 @@
+import { Activity, QuickAdd } from "./activity";
+import { Repairs } from "./repairs";
 import Market from "./market";
 import Logo from "./logo";
 import React, {
@@ -22,8 +24,9 @@ import {
   Settings,
   Plus,
   RefreshCw,
-  Eye,
-  EyeOff,
+  ArrowLeftRight,
+  ChartCandlestick,
+  Banknote,
   Bell,
   Star,
   ArrowUpRight,
@@ -48,6 +51,7 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/manrope";
 import "./style.css";
+import "./mobile.css";
 import {
   initial,
   date,
@@ -164,6 +168,13 @@ function Field({ label, ...props }) {
     </label>
   );
 }
+function appearance(mode) {
+  const light =
+    mode === "light" ||
+    (mode === "system" && matchMedia("(prefers-color-scheme: light)").matches);
+  document.documentElement.dataset.theme = light ? "light" : "dark";
+}
+appearance(localStorage.getItem("appearance"));
 function Vault() {
   const [record, R] = state(
       saved?.cipher ? null : saved || { d: initial(), quotes: {} },
@@ -238,13 +249,54 @@ function Ledger({ record, save, lock, close }) {
     { base, watch, alerts, demo } = d;
   const items = d.items.filter((i) => !i.archived),
     archived = d.items.filter((i) => i.archived);
+  const dirty = useRef(false);
+  const [theme, setTheme] = state(
+      () => localStorage.getItem("appearance") || "dark",
+    ),
+    [activity, setActivity] = state({}),
+    [homePeriod, setHomePeriod] = state("1M");
+  const sheetStart = useRef(),
+    positions = useRef({}),
+    pull = useRef(),
+    [pulling, setPull] = state(false);
+  useLayoutEffect(() => {
+    const query = matchMedia("(prefers-color-scheme: light)");
+    const apply = () => appearance(theme);
+    apply();
+    localStorage.setItem("appearance", theme);
+    query.addEventListener("change", apply);
+    return () => query.removeEventListener("change", apply);
+  }, [theme]);
   const [groupBy, setGroupBy] = state("Categories");
   const [mode, setMode] = state("History"),
     [future, setFuture] = state("History");
   const open = (next) => {
     setMode("History");
     setFuture("History");
-    M({ ...next, previous: modal });
+    M({
+      ...next,
+      previous: modal && {
+        ...modal,
+        scroll: document.querySelector(".shade")?.scrollTop || 0,
+      },
+    });
+  };
+  const dismiss = async (all = false) => {
+    const picker = document.querySelector("dialog[open]");
+    if (picker) return picker.close();
+    if (
+      dirty.current &&
+      !(await ask({
+        title: "Discard changes?",
+        text: "Your unsaved entries will be lost.",
+        action: "Discard",
+        danger: true,
+      }))
+    )
+      return;
+    dirty.current = false;
+    if (all) M(null);
+    else back();
   };
   const back = () => {
     const picker = document.querySelector("dialog[open]");
@@ -296,14 +348,22 @@ function Ledger({ record, save, lock, close }) {
     timer.current = setTimeout(() => A(""), 4500);
   }
   function go(p) {
+    if (page === p && !modal) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    positions.current[page] = window.scrollY;
     G(p);
     M(null);
-    Q("");
-    B("All");
+    if (page === "Portfolio") {
+      Q("");
+      B("All");
+    }
   }
   // Every new page and step starts at the top.
   useLayoutEffect(() => {
-    document.querySelector(".shade")?.scrollTo(0, 0);
+    dirty.current = false;
+    document.querySelector(".shade")?.scrollTo(0, modal?.scroll || 0);
   }, [
     modal?.kind,
     modal?.id,
@@ -317,14 +377,14 @@ function Ledger({ record, save, lock, close }) {
     modal?.rid,
   ]);
   useLayoutEffect(() => {
-    window.scrollTo(0, 0);
+    window.scrollTo(0, positions.current[page] || 0);
   }, [page]);
   // Chosen dates belong to the page they were picked on.
   useEffect(() => {
     if (!modal) T((r) => (r.from ? "3M" : r));
   }, [modal]);
   useEffect(() => {
-    const sub = App.addListener("backButton", () => back());
+    const sub = App.addListener("backButton", () => dismiss());
     return () => {
       sub.then((s) => s.remove());
     };
@@ -337,7 +397,12 @@ function Ledger({ record, save, lock, close }) {
       : v.toLocaleString("en-US", {
           style: "currency",
           currency: c,
-          maximumFractionDigits: Math.abs(v) < 1 ? 6 : 2,
+          maximumFractionDigits:
+            Math.abs(v) < 1
+              ? 6
+              : /^(BHD|IQD|JOD|KWD|LYD|OMR|TND)$/.test(c)
+                ? 3
+                : 2,
         });
   const fmt = (v, c) => (hidden ? "••••" : money(v, c));
   // Whole numbers read better in totals.
@@ -611,7 +676,10 @@ function Ledger({ record, save, lock, close }) {
       return { day, v: total(a, day) };
     });
   };
-  const trend = history(items, "3M");
+  const trend = useMemo(
+    () => history(items, homePeriod),
+    [d, quotes, rates, homePeriod, today],
+  );
   const rel = (v) => (
     <span className={v < 0 ? "neg" : "pos"}>
       {v < 0 ? <ArrowDownRight /> : <ArrowUpRight />}
@@ -713,12 +781,21 @@ function Ledger({ record, save, lock, close }) {
     const a = byCat(c);
     return (
       <button
-        className="card"
+        className="card category"
         key={c}
         onClick={() => open({ kind: "group", cat: c })}
       >
         <div className="row">
-          <strong style={{ color: tint(c) }}>{c}</strong>
+          <strong style={{ color: tint(c) }}>
+            {c === "Cash" ? (
+              <Banknote />
+            ) : c === "Bank Accounts" ? (
+              <Landmark />
+            ) : (
+              <Layers />
+            )}{" "}
+            {c}
+          </strong>
           <small>
             {a.length} {a.length === 1 ? "item" : "items"}
           </small>
@@ -892,23 +969,50 @@ function Ledger({ record, save, lock, close }) {
   const visible = (k) => !homeHidden.includes(k);
   const homeParts = {
     worth: () => (
-      <button className="card worth" onClick={() => open({ kind: "worth" })}>
-        {trend.length > 1 && (
-          <div className="spark">
-            <Chart data={trend} mini color="#c26cff" />
-          </div>
-        )}
-        <strong>Net worth</strong>
-        <h1>{figure(reading || pricing, fmt(net))}</h1>
-        <div className="sub">{moved(items, true)} today</div>
-      </button>
+      <section className="card worth">
+        <div className="row">
+          <strong>Net worth</strong>
+          <select
+            aria-label="Net worth period"
+            value={homePeriod}
+            onChange={(e) => setHomePeriod(e.target.value)}
+          >
+            {Object.keys(periods).map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
+        </div>
+        <button
+          className="worth-detail"
+          onClick={() => {
+            T(homePeriod);
+            open({ kind: "worth" });
+          }}
+        >
+          <h1>{figure(reading || pricing, fmt(net))}</h1>
+          <div className="sub">{moved(items, true, trend[0]?.day, today)}</div>
+          {trend.length > 1 && (
+            <>
+              <div className="spark">
+                <Chart data={trend} mini color="var(--purple)" />
+              </div>
+              <div className="row">
+                <small>{dayText(trend[0].day)}</small>
+                <small>{dayText(today)}</small>
+              </div>
+            </>
+          )}
+        </button>
+      </section>
     ),
     favorites: () =>
       favorites.some(visible) && (
         <>
           <div className="row">
             <h2>Favorites</h2>
-            <button onClick={() => open({ kind: "home" })}>Edit</button>
+            <button onClick={() => open({ kind: "home" })}>
+              <SlidersHorizontal /> Edit Home
+            </button>
           </div>
           {favorites.filter(visible).map(favorite)}
         </>
@@ -1059,6 +1163,8 @@ function Ledger({ record, save, lock, close }) {
         : items;
   const ctx = {
     d,
+    hidden,
+    selectedTx: modal?.eid,
     rates: rates.rates,
     open,
     go: M,
@@ -1308,9 +1414,39 @@ function Ledger({ record, save, lock, close }) {
     }
   }
   return (
-    <main>
+    <main
+      onTouchStart={(e) => {
+        const t = e.touches[0];
+        pull.current =
+          !modal &&
+          window.scrollY <= 0 &&
+          t.clientX > 28 &&
+          t.clientX < innerWidth - 28 &&
+          !e.target.closest("nav,.months,input,select,.plot,.activity-row")
+            ? { x: t.clientX, y: t.clientY }
+            : null;
+      }}
+      onTouchMove={(e) => {
+        const t = e.touches[0],
+          s = pull.current;
+        if (!s) return;
+        if (Math.abs(t.clientX - s.x) > 32 || window.scrollY > 0)
+          pull.current = null;
+        setPull(!!pull.current && t.clientY - s.y > 85);
+      }}
+      onTouchEnd={() => {
+        if (pulling && pull.current) refreshAll();
+        setPull(false);
+        pull.current = null;
+      }}
+      onTouchCancel={() => {
+        setPull(false);
+        pull.current = null;
+      }}
+    >
+      {pulling && <div className="pull">Release to refresh</div>}
       <header>
-        {!["Overview", "Expenses"].includes(page) && (
+        {!["Overview", "Markets", "Expenses", "Activity"].includes(page) && (
           <button aria-label="Back" onClick={back}>
             <ChevronLeft />
           </button>
@@ -1329,9 +1465,16 @@ function Ledger({ record, save, lock, close }) {
         >
           <RefreshCw className={reading || pricing || busy ? "spin" : ""} />
         </button>
-        <button aria-label="Hide balances" onClick={() => Y(!hidden)}>
-          {hidden ? <EyeOff /> : <Eye />}
-        </button>
+        {page === "Overview" && (
+          <button
+            className="quick-add"
+            aria-label="Add"
+            onClick={() => open({ kind: "quick" })}
+          >
+            <Plus />
+            Add
+          </button>
+        )}
         <button
           aria-label="Profile"
           className="avatar"
@@ -1354,32 +1497,16 @@ function Ledger({ record, save, lock, close }) {
       {page === "Overview" && (
         <>
           {items
-            .filter((i) => i.sms?.waiting.length || i.sms?.low)
+            .filter((i) => i.sms?.low)
             .map((i) => (
-              <section key={i.id} className="notice">
-                <button
-                  className="entry"
-                  onClick={() =>
-                    open({
-                      kind: i.sms.waiting.length ? "smsreview" : "detail",
-                      id: i.id,
-                    })
-                  }
-                >
-                  <div className="grow">
-                    {i.name}
-                    <small>
-                      {i.sms.waiting.length
-                        ? i.sms.waiting.length +
-                          (i.sms.waiting.length === 1
-                            ? " message to review"
-                            : " messages to review")
-                        : "Needs reconciling"}
-                    </small>
-                  </div>
-                  <ChevronRight />
-                </button>
-              </section>
+              <button
+                key={i.id}
+                className="choice"
+                onClick={() => open({ kind: "detail", id: i.id })}
+              >
+                {i.name} · Needs reconciling
+                <ChevronRight />
+              </button>
             ))}
           {homeKeys
             .filter((k) => !homeHidden.includes(k))
@@ -1387,12 +1514,17 @@ function Ledger({ record, save, lock, close }) {
               <React.Fragment key={k}>{homeParts[k]()}</React.Fragment>
             ))}
           {!items.length && empty}
-          <button className="add" onClick={() => open({ kind: "home" })}>
-            <SlidersHorizontal /> Edit Home
-          </button>
+          {(!visible("favorites") || !favorites.some(visible)) && (
+            <button className="add" onClick={() => open({ kind: "home" })}>
+              <SlidersHorizontal /> Edit Home
+            </button>
+          )}
         </>
       )}
       {page === "Expenses" && <Expenses ctx={ctx} />}
+      {page === "Activity" && (
+        <Activity ctx={ctx} filters={activity} setFilters={setActivity} />
+      )}
       {page === "Portfolio" && (
         <>
           <Tabs
@@ -1552,6 +1684,22 @@ function Ledger({ record, save, lock, close }) {
 
           <h2>Preferences</h2>
           <section>
+            <label>
+              Appearance
+              <select value={theme} onChange={(e) => setTheme(e.target.value)}>
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+                <option value="system">Follow system</option>
+              </select>
+            </label>
+            <label className="entry">
+              Hide balances
+              <input
+                type="checkbox"
+                checked={hidden}
+                onChange={() => Y(!hidden)}
+              />
+            </label>
             <div className="caption">Display currency</div>
             <Currency
               units={units}
@@ -1607,43 +1755,69 @@ function Ledger({ record, save, lock, close }) {
           </details>
         </>
       )}
-      <nav>
-        <button
-          className={
-            ["Overview", "Portfolio", "Markets"].includes(page) ? "current" : ""
-          }
-          onClick={() => go("Overview")}
-        >
-          <House />
-          Home
-        </button>
-        <button
-          className="plus"
-          aria-label="Add"
-          onClick={() => open({ kind: "choose" })}
-        >
-          <Plus />
-        </button>
-        <button
-          className={page === "Expenses" ? "current" : ""}
-          onClick={() => go("Expenses")}
-        >
-          <ChartColumnBig />
-          Expenses
-        </button>
+      <nav aria-label="Main">
+        {[
+          ["Overview", "Home", House],
+          ["Markets", "Markets", ChartCandlestick],
+          ["Expenses", "Expenses", ChartColumnBig],
+          ["Activity", "Activity", ArrowLeftRight],
+        ].map(([id, label, Icon]) => (
+          <button
+            key={id}
+            aria-current={page === id ? "page" : undefined}
+            className={page === id ? "current" : ""}
+            onClick={() => go(id)}
+          >
+            <Icon />
+            {label}
+            {id === "Activity" && items.some((i) => i.sms?.waiting.length) && (
+              <span aria-label="Pending messages" className="pending-dot" />
+            )}
+          </button>
+        ))}
       </nav>
       {modal && (
-        <div className="shade">
-          <article key={modal.kind}>
-            <div className="top">
-              <button aria-label="Back" onClick={back}>
+        <div
+          className={modal.kind === "quick" ? "shade quick-sheet" : "shade"}
+          onClick={(e) => {
+            if (modal.kind === "quick" && e.target === e.currentTarget) back();
+          }}
+        >
+          <article
+            key={modal.kind}
+            onChangeCapture={(e) => {
+              if (
+                ["edit", "transfer", "addtx", "x-split", "lock"].includes(
+                  modal.kind,
+                ) &&
+                e.target.closest("form")
+              )
+                dirty.current = true;
+            }}
+          >
+            <div
+              className="top"
+              onTouchStart={(e) => (sheetStart.current = e.touches[0].clientY)}
+              onTouchEnd={(e) => {
+                if (
+                  modal.kind === "quick" &&
+                  e.changedTouches[0].clientY - sheetStart.current > 65
+                )
+                  back();
+              }}
+            >
+              <button aria-label="Back" onClick={() => dismiss()}>
                 <ChevronLeft />
                 {modal.previous ? "Back" : "Close"}
               </button>
               {modal.previous && (
-                <button onClick={() => M(null)}>Cancel</button>
+                <button onClick={() => dismiss(true)}>Cancel</button>
               )}
             </div>
+            {["quick", "cashpick", "paypick", "transfer"].includes(
+              modal.kind,
+            ) && <QuickAdd ctx={ctx} modal={modal} />}
+            {modal.kind === "repairs" && <Repairs ctx={ctx} modal={modal} />}
             {modal.kind === "choose" && (
               <Choose open={open} importFile={() => open({ kind: "import" })} />
             )}
@@ -1872,11 +2046,6 @@ function Ledger({ record, save, lock, close }) {
                         ? adding(modal.cat, selected).title
                         : "Add balance"}
                     </button>
-                    {!modal.currency && (
-                      <button onClick={() => open({ kind: "home" })}>
-                        Edit Home
-                      </button>
-                    )}
                   </>
                 )}
                 {x && (

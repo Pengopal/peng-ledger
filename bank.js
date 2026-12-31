@@ -13,7 +13,10 @@ export const dayOf = (ms) => {
     String(d.getDate()).padStart(2, "0"),
   ].join("-");
 };
-const round = (n) => Math.round(n * 100) / 100;
+const round = (n, cur) => {
+  const scale = /^(BHD|IQD|JOD|KWD|LYD|OMR|TND)$/.test(cur) ? 1000 : 100;
+  return Math.round(n * scale) / scale;
+};
 function hash(text) {
   let a = 0xdeadbeef,
     b = 0x41c6ce57;
@@ -25,7 +28,7 @@ function hash(text) {
   return (a >>> 0).toString(36) + (b >>> 0).toString(36);
 }
 export const fingerprint = (m) => hash(m.from + "|" + m.at + "|" + m.body);
-const copyOf = (m) => hash(m.from + "|" + m.body);
+export const copyOf = (m) => hash(m.from + "|" + m.body);
 // Wording without amounts, dates or upper-case names, so similar alerts match.
 const wording = (body) =>
   hash(
@@ -81,7 +84,7 @@ function settleGap(tx, item, t, sign) {
     )
     .sort((a, b) => a.at - b.at)[0];
   if (!gap) return tx;
-  const left = round(gap.dir * gap.value - sign * t.dir * t.value),
+  const left = round(gap.dir * gap.value - sign * t.dir * t.value, item.cur),
     value = Math.abs(left);
   return tx.flatMap((g) =>
     g !== gap
@@ -109,7 +112,7 @@ function startBook(d, id) {
     sms: {
       from: [],
       ends: [],
-      known: { at, amount: record ? round(record.q * record.p) : 0 },
+      known: { at, amount: record ? round(record.q * record.p, item.cur) : 0 },
       since: at,
       mark: at,
       waiting: [],
@@ -179,7 +182,7 @@ export function tally(d, id) {
   const item = d.items.find((i) => i.id === id);
   if (item.sms) return closings(d, item);
   const l = item.log.findLast((l) => l.day <= dayOf(Date.now()));
-  return { balance: l ? round(l.q * l.p) : 0, low: false };
+  return { balance: l ? round(l.q * l.p, item.cur) : 0, low: false };
 }
 
 /** Daily closing balances from the known balance. Days before it stay as they are. */
@@ -187,7 +190,7 @@ function closings(d, item) {
   let v = item.sms.known.amount;
   const days = new Map([[dayOf(item.sms.known.at), v]]);
   for (const t of counted(d, item)) {
-    v = round(v + t.dir * t.value);
+    v = round(v + t.dir * t.value, item.cur);
     days.set(dayOf(t.at), v);
   }
   return { days, balance: v, low: [...days.values()].some((n) => n < 0) };
@@ -209,6 +212,12 @@ export function rebuild(d, id) {
   }));
 }
 
+export const readAlert = (d, item, m, codes) =>
+  parseSms(m.body, codes, {
+    account: item.cur,
+    from: m.from,
+    rules: d.partyRules,
+  });
 function toTx(item, m, r, rates) {
   const same = r.cur === item.cur;
   return {
@@ -218,7 +227,9 @@ function toTx(item, m, r, rates) {
     dir: r.dir,
     amount: r.amount,
     cur: r.cur,
-    value: same ? r.amount : round((r.amount * rates[item.cur]) / rates[r.cur]),
+    value: same
+      ? r.amount
+      : round((r.amount * rates[item.cur]) / rates[r.cur], item.cur),
     type: r.type,
     who: r.who || "",
     end: r.own || "",
@@ -262,13 +273,17 @@ export function ingest(d, id, messages, rates) {
     if (seen.has(key) || single(asked.get(key))) continue;
     seen.add(key);
     if (asked.has(key)) settled.add(key);
-    let r = parseSms(m.body, codes);
+    let r = readAlert(d, item, m, codes);
     if (r.kind === "ignore") continue;
     if (r.kind === "review") {
       if (!r.cur) r = { ...r, cur: item.cur };
       const rule = d.smsRules?.[wording(m.body)];
       if (rule === "ignore") continue;
-      if (rule && r.single)
+      if (
+        rule &&
+        r.single &&
+        ["Unknown type", "Check the amount"].includes(r.reason)
+      )
         r = {
           ...r,
           kind: "payment",
@@ -364,7 +379,7 @@ export function decide(d, id, m, answer, amount, cur, rates, remember) {
   if (remember && !single(why))
     next.smsRules = { ...d.smsRules, [wording(m.body)]: answer };
   if (answer === "ignore") return next;
-  const r = parseSms(m.body, new Set(Object.keys(rates))),
+  const r = readAlert(d, item, m, new Set(Object.keys(rates))),
     dir = answer === "in" ? 1 : -1,
     type =
       r.kind === "payment" && r.dir === dir
@@ -432,6 +447,7 @@ export function preview(d, id, at, amount, off) {
         list
           .filter((t) => t.dir === dir && !off.has(t.id))
           .reduce((s, t) => s + t.value, 0),
+        item.cur,
       );
   return {
     list: list.sort((a, b) => b.at - a.at),
@@ -445,7 +461,7 @@ export function reconcile(d, id, at, amount, off, real) {
   const item = d.items.find((i) => i.id === id),
     before = txOf(d, id).filter((t) => t.at > at && !!t.off !== off.has(t.id)),
     { balance } = preview(d, id, at, amount, off),
-    gap = real == null ? 0 : round(real - balance),
+    gap = real == null ? 0 : round(real - balance, item.cur),
     diff = gap ? "gap-" + Date.now().toString(36) : undefined;
   let tx = (d.tx || []).map((t) =>
     t.item === id && t.at > at ? { ...t, off: off.has(t.id) } : t,
@@ -553,7 +569,7 @@ export function forget(d, id) {
         sms: {
           from: [],
           ends: [],
-          known: { at: now, amount: l ? round(l.q * l.p) : 0 },
+          known: { at: now, amount: l ? round(l.q * l.p, i.cur) : 0 },
           since: i.sms.since,
           mark: now,
           waiting: [],

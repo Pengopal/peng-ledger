@@ -274,7 +274,14 @@ function Report({ modal, ctx }) {
           {r.name !== spanName(r) && spanName(r) + " · "}
           {r.accounts[0] || "All accounts & cash"}
         </small>
+      </div>
+      <div className="report-total">
         <h1>{show(f.total)}</h1>
+        {!!(off.cats.length + off.pays.length) && (
+          <small>{off.cats.length + off.pays.length} exclusions</small>
+        )}
+      </div>
+      <div className="center">
         <Change {...{ f, view: r, today: asOf, show }} />
         <small>Made on {madeOn(r)}</small>
         {without && (
@@ -300,7 +307,15 @@ function Report({ modal, ctx }) {
         </button>
         <button
           className="add"
-          onClick={() => {
+          onClick={async () => {
+            if (
+              !(await ask({
+                title: "Update this report?",
+                text: "Replace the saved figures with current payments and categories.",
+                action: "Update",
+              }))
+            )
+              return;
             set({ ...freeze(ctx, r) });
             toast("Figures updated");
           }}

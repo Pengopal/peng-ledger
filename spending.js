@@ -19,14 +19,15 @@ const byHand = (i) =>
   /bank|saving|checking|current account/i.test(i.cat);
 const isGap = (t) => t.id.startsWith("gap-");
 const isRefund = (t) =>
-  t.dir > 0 && (t.type === "Refund" || (t.man && /\brefund/i.test(t.who)));
+  t.dir > 0 && (t.type === "Refund" || (t.man && /\brefund/i.test(partyOf(t))));
 const isWithdrawal = (t) => t.dir < 0 && t.type === "ATM withdrawal";
 const isTransfer = (t) =>
   t.dir < 0
     ? /^(Transfer out|Money out|Fee)$/.test(t.type)
     : /^(Transfer in|Money in|Deposit)$/.test(t.type);
 
-const shopOf = (d, who) => {
+export const partyOf = (t) => t.identity?.name || t.who;
+export const shopOf = (d, who) => {
   const shop = tidy(who),
     into = shop.key && money(d).shops?.[shop.key]?.into;
   return into ? { ...shop, key: into, joined: true } : shop;
@@ -34,8 +35,8 @@ const shopOf = (d, who) => {
 /** The name the owner gave a transaction or its shop, or the bank's text. */
 export const nameOf = (d, t) =>
   money(d).tx?.[t.id]?.name ||
-  money(d).shops?.[shopOf(d, t.who).key]?.name ||
-  t.who;
+  money(d).shops?.[shopOf(d, partyOf(t)).key]?.name ||
+  partyOf(t);
 const isMe = (d, shop) =>
   !!shop.person && (money(d).names || []).some((n) => isName(shop.person, n));
 
@@ -44,7 +45,7 @@ export function transfers(d, rates) {
   const cur = new Map(d.items.map((i) => [i.id, i.cur])),
     usd = (t) => t.value / rates[cur.get(t.item)],
     mine = (t) => {
-      const shop = tidy(t.who);
+      const shop = tidy(partyOf(t));
       // A name that is not the owner's belongs to somebody else.
       return !shop.name || isMe(d, shop);
     },
@@ -53,6 +54,10 @@ export function transfers(d, rates) {
         !t.off &&
         !isGap(t) &&
         t.own == null &&
+        !["family", "skip"].includes(
+          money(d).tx?.[t.id]?.kind ??
+            money(d).shops?.[shopOf(d, partyOf(t)).key]?.kind,
+        ) &&
         cur.has(t.item) &&
         isTransfer(t),
     ),
@@ -61,7 +66,7 @@ export function transfers(d, rates) {
   for (const out of open.filter((t) => t.dir < 0))
     for (const t of into) {
       const gap = Math.abs(t.at - out.at),
-        named = !!tidy(out.who).name || !!tidy(t.who).name,
+        named = !!tidy(partyOf(out)).name || !!tidy(partyOf(t)).name,
         // Without any name, only a close match counts.
         limit = named ? 2 * DAY : DAY / 4;
       if (
@@ -90,15 +95,15 @@ export function suggestNames(d, rates) {
     ),
     found = new Map();
   for (const t of d.tx || [])
-    if (pairs.has(t.id) && tidy(t.who).person) {
-      const { person, name } = tidy(t.who);
+    if (pairs.has(t.id) && tidy(partyOf(t)).person) {
+      const { person, name } = tidy(partyOf(t));
       found.set(person, { name, n: (found.get(person)?.n || 0) + 1 });
     }
   const top = [...found.entries()].sort((a, b) => b[1].n - a[1].n)[0];
   if (!top || top[1].n < 2) return "";
   // Prefer a full spelling when another message has one.
   const full = (d.tx || [])
-    .map((t) => tidy(t.who))
+    .map((t) => tidy(partyOf(t)))
     .filter((s) => s.person && isName(s.person, top[0]))
     .sort((a, b) => b.person.length - a.person.length)[0];
   return tidy(full?.person || top[0]).name;
@@ -110,7 +115,7 @@ function refunded(list) {
     used = new Set(),
     pairs = new Map();
   for (const r of list.filter(isRefund).sort((a, b) => a.at - b.at)) {
-    const key = tidy(r.who).key,
+    const key = tidy(partyOf(r)).key,
       p = pays.find(
         (p) =>
           p.item === r.item &&
@@ -119,7 +124,7 @@ function refunded(list) {
           p.at <= r.at &&
           r.at - p.at <= 60 * DAY &&
           !used.has(p.id) &&
-          (!key || !tidy(p.who).key || tidy(p.who).key === key),
+          (!key || !tidy(partyOf(p)).key || tidy(partyOf(p)).key === key),
       );
     if (p) {
       used.add(p.id);
@@ -166,7 +171,7 @@ export function entries(d, rates) {
   };
   /** What a payment is before the owner's choice for that one payment. */
   const judge = (t) => {
-    const shop = shopOf(d, t.who),
+    const shop = shopOf(d, partyOf(t)),
       saved = shops[shop.key] || {};
     let kind = "spend",
       cat = saved.cat ?? shop.cat;
@@ -262,7 +267,10 @@ export function entries(d, rates) {
         if (t.type === "Fee" && e.kind === "spend") e.cat ||= "banking";
         pay(e, t.id, t);
       }
-    } else if (shops[shopOf(d, t.who).key]?.kind === "family")
+    } else if (
+      (chosen[t.id]?.kind ?? shops[shopOf(d, partyOf(t)).key]?.kind) ===
+      "family"
+    )
       // Shown beside family payments; it was never spending.
       make({
         ...base,

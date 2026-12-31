@@ -139,12 +139,27 @@ const bankData = (d, rates) =>
         (t) =>
           t &&
           texts([t.id, t.item, t.type, t.who, t.end, t.ref]) &&
+          (t.identity === undefined ||
+            (t.identity &&
+              texts([t.identity.name, t.identity.source]) &&
+              t.identity.version === 1 &&
+              t.identity.name.length <= 100)) &&
           time(t.at) &&
           (t.dir === 1 || t.dir === -1) &&
           time(t.amount) &&
           time(t.value) &&
           Object.hasOwn(rates, t.cur),
       ))) &&
+  list(
+    d.partyRules,
+    (r) =>
+      r &&
+      texts([r.from, r.shape]) &&
+      r.shape.length <= 300 &&
+      Number.isInteger(r.index) &&
+      r.index >= 0 &&
+      r.index < 301,
+  ) &&
   (d.smsRules === undefined ||
     (d.smsRules &&
       Object.values(d.smsRules).every((r) => /^(in|out|ignore)$/.test(r)))) &&

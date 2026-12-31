@@ -40,14 +40,14 @@ export default function Chart({ data, fmt, mini = false, color = "#6757ef" }) {
           <YAxis
             domain={["auto", "auto"]}
             hide={mini || fmt(1) === "••••"}
-            width={48}
+            width={58}
             tickFormatter={(v) =>
               v.toLocaleString("en", {
                 notation: "compact",
-                maximumFractionDigits: 1,
+                maximumSignificantDigits: 5,
               })
             }
-            tick={{ fill: "#a5a5af", fontSize: 11 }}
+            tick={{ fill: "var(--muted)", fontSize: 11 }}
             tickLine={false}
             axisLine={false}
           />
